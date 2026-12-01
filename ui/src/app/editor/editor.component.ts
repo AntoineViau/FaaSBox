@@ -50,6 +50,7 @@ import { EnvEditorComponent } from '@/editor/env-editor.component';
 import { errorText } from '@/editor/error-text';
 import { FilesTabComponent } from '@/editor/files-tab.component';
 import { InvokeHintComponent } from '@/editor/invoke-hint.component';
+import { publicPageUrl } from '@/editor/route-trigger.component';
 import { DEMO_MODE_HINT, InstanceService } from '@/instance/instance.service';
 import { LogViewerComponent } from '@/editor/log-viewer.component';
 import type { FaasboxFunction } from '@/models/faasbox-function.model';
@@ -199,8 +200,8 @@ import { ZardInputDirective } from '@shared/components/input';
             </div>
 
             <!-- How to call this function from outside. It names the saved
-                 name, which is the one /invoke answers to right now. -->
-            <app-invoke-hint [name]="fn.name" />
+                 name, which is the one /invoke and /f/ answer to right now. -->
+            <app-invoke-hint [name]="fn.name" [publicUrl]="publicUrl()" />
 
             <!-- Renaming is allowed and this does not stand in its way: it says
                  what it costs, and clears itself as soon as the field is back
@@ -484,6 +485,19 @@ export class EditorComponent implements OnInit {
   protected readonly running = signal(false);
   /** What the active triggers of each function make of it, for the sidebar. */
   protected readonly functionBadges = signal<Map<string, FunctionBadges>>(new Map());
+
+  /**
+   * The public address of the open function, or '' when nothing serves it: no
+   * function open, no page served, or no active route. Read off the badges,
+   * which reload after every write of the Triggers tab, so the banner follows a
+   * route switched on or off without a reload.
+   */
+  protected readonly publicUrl = computed(() => {
+    const fn = this.store.selectedFunction();
+    const pages = this.pagesUrl();
+    if (!fn || !pages || !this.functionBadges().get(fn.id)?.public) return '';
+    return publicPageUrl(pages, fn.name);
+  });
 
   private readonly runner = viewChild(RunnerComponent);
   private readonly envEditor = viewChild(EnvEditorComponent);

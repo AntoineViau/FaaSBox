@@ -15,6 +15,11 @@ import { ZardIconComponent } from '@shared/components/icon';
  * written meant leaving the product. The banner names the route in place, and
  * the dialog carries the whole call, ready to paste.
  *
+ * A public function gets a second line: its address on the pages host, as a
+ * link. It has no curl example — a page is visited, not called with a key —
+ * and it only names what answers right now: no route active, or no page
+ * served, and the line is not there.
+ *
  * The dialog is written here rather than in shared/: there is no shared dialog
  * component to reuse — the editor still falls back on the native confirm() —
  * and vendoring one for a single caller would be the larger commitment.
@@ -24,15 +29,29 @@ import { ZardIconComponent } from '@shared/components/icon';
   standalone: true,
   imports: [RouterLink, ZardButtonComponent, ZardIconComponent],
   template: `
-    <div class="flex items-center gap-3 border-b border-border px-4 py-1.5 text-xs">
-      <code class="font-mono text-muted-foreground">POST /invoke/{{ name() }}</code>
-      <button
-        type="button"
-        class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        (click)="open()"
-      >
-        Example with curl
-      </button>
+    <div class="flex flex-col gap-0.5 border-b border-border px-4 py-1.5 text-xs">
+      <div class="flex items-center gap-3">
+        <code class="font-mono text-muted-foreground">POST /invoke/{{ name() }}</code>
+        <button
+          type="button"
+          class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          (click)="open()"
+        >
+          Example with curl
+        </button>
+      </div>
+      @if (publicUrl()) {
+        <div>
+          <span class="text-muted-foreground">Public page: </span>
+          <a
+            [href]="publicUrl()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="break-all font-mono underline underline-offset-2 hover:text-primary"
+            >{{ publicUrl() }}</a
+          >
+        </div>
+      }
     </div>
 
     @if (dialogOpen()) {
@@ -87,6 +106,8 @@ import { ZardIconComponent } from '@shared/components/icon';
 export class InvokeHintComponent {
   /** The saved name of the open function — the one /invoke answers to today. */
   readonly name = input.required<string>();
+  /** The public address of the function, or '' when nothing serves it. */
+  readonly publicUrl = input('');
 
   protected readonly dialogOpen = signal(false);
 

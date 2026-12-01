@@ -3,6 +3,15 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { PAGES_OFF_HINT } from '@/instance/instance.service';
 
 /**
+ * Where /f/ serves a function: the saved name, encoded as one path segment. The
+ * one spelling of a public address — the Triggers tab and the invocation banner
+ * both read it, so they cannot drift apart.
+ */
+export function publicPageUrl(pagesUrl: string, name: string): string {
+  return `${pagesUrl}/f/${encodeURIComponent(name)}`;
+}
+
+/**
  * The route branch of a trigger card: where the function is published, and what
  * that means.
  *
@@ -65,7 +74,5 @@ export class RouteTriggerComponent {
   readonly pagesUrl = input.required<string>();
   readonly active = input.required<boolean>();
 
-  protected readonly url = computed(
-    () => `${this.pagesUrl()}/f/${encodeURIComponent(this.functionName())}`,
-  );
+  protected readonly url = computed(() => publicPageUrl(this.pagesUrl(), this.functionName()));
 }

@@ -161,7 +161,7 @@ A cron or startup trigger runs the function for nobody. A **public route** does 
 https://<pages host>/f/<name-or-id>
 ```
 
-That is what a page for a browser needs, and a webhook from a sender that cannot be told to set `X-API-Key` (Stripe, for one), and a link that redirects. Pick **Public route** on a trigger row and the panel shows the public URL, clickable, under a warning saying exactly that: the function answers whoever has the address.
+That is what a page for a browser needs, and a webhook from a sender that cannot be told to set `X-API-Key` (Stripe, for one), and a link that redirects. Pick **Public route** on a trigger row and the panel shows the public URL, clickable, under a warning saying exactly that: the function answers whoever has the address. Once the route is active and saved, the same address also shows under the function's name, below `POST /invoke/<name>`.
 
 - **What the function receives** is the HTTP envelope, with `"trigger": "route"` and the method the visitor used — `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`. The four headers that carry credentials are stripped as on every other path.
 - **What it must print** is a response envelope — status, headers, body — and not a free result: see [Serving a Public Page](03-writing-functions.md#serving-a-public-page).
