@@ -77,8 +77,32 @@ export class AuthService {
     }
 
     const data: AuthResponse = await response.json();
-    this.token.set(data.token);
-    localStorage.setItem(TOKEN_KEY, data.token);
+    this.store(data.token);
+  }
+
+  /**
+   * Takes a session handed from outside (see `takeHandedToken()`), once the
+   * server has vouched for it. `auth-refresh` accepts only a live token of this
+   * collection on this instance, and hands back a non-refreshable one as it is;
+   * the token kept is the one the response carries.
+   *
+   * `fetch` and not HttpClient: the interceptor would send the stored token in
+   * place of this one, and turn a refusal into logout(). A refused token leaves
+   * the session in place untouched; an accepted one replaces it.
+   */
+  async adopt(token: string): Promise<boolean> {
+    try {
+      const response = await fetch('/api/collections/_superusers/auth-refresh', {
+        method: 'POST',
+        headers: { Authorization: token },
+      });
+      if (!response.ok) return false;
+      const data: AuthResponse = await response.json();
+      this.store(data.token);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The superuser's address, which the token does not carry. */
@@ -178,6 +202,11 @@ export class AuthService {
     const id = t ? this.claims(t)?.id : undefined;
     if (!id) throw new Error('Not signed in.');
     return `/api/collections/_superusers/records/${id}`;
+  }
+
+  private store(token: string): void {
+    this.token.set(token);
+    localStorage.setItem(TOKEN_KEY, token);
   }
 
   private clearToken(): void {

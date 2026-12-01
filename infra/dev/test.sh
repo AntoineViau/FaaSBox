@@ -27,9 +27,13 @@ check() {
 # --- Setup ---
 
 echo -e "${CYAN}1. Get superuser token${NC}"
-TOKEN=$(curl -sf -X POST "$BASE_URL/api/collections/_superusers/auth-with-password" \
+AUTH=$(curl -sf -X POST "$BASE_URL/api/collections/_superusers/auth-with-password" \
   -H 'Content-Type: application/json' \
-  -d "{\"identity\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" | jq -r '.token')
+  -d "{\"identity\":\"$EMAIL\",\"password\":\"$PASSWORD\"}") || true
+# || true: under set -e a refused sign-in would stop the script here, silently,
+# before the check below says why.
+TOKEN=$(echo "$AUTH" | jq -r '.token')
+SUPERUSER_ID=$(echo "$AUTH" | jq -r '.record.id')
 if [ "$TOKEN" = "null" ] || [ -z "$TOKEN" ]; then
   echo -e "  ${RED}FAIL${NC} Could not get superuser token"
   exit 1
@@ -140,6 +144,24 @@ LISTING=$(curl -sf "$BASE_URL/functions" -H "X-API-Key: $KEY")
 check "5 functions found" "5" "$(echo "$LISTING" | jq -r '.count')"
 check "every entry carries an id" "true" \
   "$(echo "$LISTING" | jq '[.functions[] | has("id") and (.id | length > 0)] | all')"
+
+echo -e "${CYAN}14. Session handed to /login${NC}"
+# The sign-in page adopts a token handed in its fragment by checking it with
+# auth-refresh. What it relies on is PocketBase's: an impersonation token is
+# accepted there and handed back unchanged, since it is not refreshable.
+HANDED=$(curl -sf -X POST "$BASE_URL/api/collections/_superusers/impersonate/$SUPERUSER_ID" \
+  -H "Authorization: $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"duration":600}' | jq -r '.token')
+REFRESHED=$(curl -s -w '\n%{http_code}' -X POST \
+  "$BASE_URL/api/collections/_superusers/auth-refresh" -H "Authorization: $HANDED")
+check "auth-refresh accepts an impersonation token" "200" "${REFRESHED##*$'\n'}"
+# Compared as a boolean: check prints both values on a failure, and these are tokens.
+check "auth-refresh hands it back unchanged" "true" \
+  "$(echo "${REFRESHED%$'\n'*}" | jq --arg t "$HANDED" '.token == $t')"
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+  "$BASE_URL/api/collections/_superusers/auth-refresh" -H "Authorization: not-a-token")
+check "auth-refresh refuses an invalid token" "401" "$STATUS"
 
 # --- Summary ---
 
