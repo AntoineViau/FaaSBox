@@ -17,9 +17,9 @@ export const DEMO_MODE_HINT = 'Disabled — this instance is a read-only demo';
  * The one wording of "this route reaches no one", read wherever a route is shown
  * while the server serves no page — the Triggers tab and the sidebar badge.
  *
- * It names no cause on purpose: an empty origin covers an unset variable, a
- * refused one and a showcase alike, and only the server's startup line knows
- * which. It points there instead.
+ * It names no cause on purpose: an empty origin covers an unset variable and a
+ * refused one alike, and only the server's startup line knows which. It points
+ * there instead.
  */
 export const PAGES_OFF_HINT =
   'Not served: public pages are off on this server — see FAASBOX_PAGES_URL and the startup log of the server. The route is kept and serves again once they are on.';
@@ -39,9 +39,9 @@ interface VersionResponse {
 /**
  * What this instance is, read once before the first render.
  *
- * A showcase shows everything and runs nothing: the server refuses every write
- * method, and these signals are what closes the affordances that would ask for
- * one. The two credentials are only published by a demo instance, and they fill
+ * A showcase shows everything and runs nothing but its public pages: the
+ * server refuses every write method, and these signals are what closes the
+ * affordances that would ask for one. The two credentials are only published by a demo instance, and they fill
  * the sign-in form so a visitor can open the ordinary session the editor needs.
  *
  * The name is the other facet, and it is independent of the mode: it labels the
@@ -56,9 +56,10 @@ interface VersionResponse {
  *
  * Where the public pages are served is a third facet: the origin a function
  * opened by a route is published on, or the empty string when the server
- * serves none (no usable `FAASBOX_PAGES_URL`, or a showcase). The Triggers tab
- * builds the public URL from it and turns the route option off without it; the
- * sidebar strikes the `public` badge through. Both say PAGES_OFF_HINT then.
+ * serves none (no usable `FAASBOX_PAGES_URL`). A showcase publishes it like any
+ * other instance. The Triggers tab builds the public URL from it and turns the
+ * route option off without it; the sidebar strikes the `public` badge through.
+ * Both say PAGES_OFF_HINT then.
  *
  * The build version is a fourth facet, read apart: it is served to a superuser
  * only, so it cannot be in the answer read before sign-in.

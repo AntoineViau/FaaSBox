@@ -15,8 +15,9 @@ import { PAGES_OFF_HINT } from '@/instance/instance.service';
  * would survive a rename, the name reads better in a link; both are served.
  *
  * `pagesUrl` empty means the server serves no page at all — an unset or
- * refused FAASBOX_PAGES_URL, or a showcase. A route already stored is then
- * shown as what it is: kept, and not served (PAGES_OFF_HINT).
+ * refused FAASBOX_PAGES_URL. A route already stored is then shown as what it
+ * is: kept, and not served (PAGES_OFF_HINT). A showcase serves its pages, so
+ * its routes show their address like anywhere else.
  */
 @Component({
   selector: 'app-route-trigger',

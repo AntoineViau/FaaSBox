@@ -122,7 +122,7 @@ The two companions of `FAASBOX_DEMOMODE`, `FAASBOX_DEMOMODE_EMAIL` and `FAASBOX_
 
 `FAASBOX_PUBLIC_URL` is the exception to the "has a default" rule, because no guessed address would be right: it is what the OAuth authorization server publishes as its own identity. It must carry its scheme — `https://faasbox.example.com`, never `faasbox.example.com` — because an issuer without one is not an absolute URL. Absent or malformed, the OAuth endpoints are not mounted and a startup line says why; an agent then connects with an API key, as it does today. See [09 - API Reference](09-api-reference.md#6-oauth-authorization) for the endpoints and [10 - Deployment](10-deployment.md#telling-the-instance-its-own-address) for what to put in it.
 
-`FAASBOX_PAGES_URL` follows the same model for the [public route](05-triggers.md#public-route) of a function: no default, a bare origin, and — absent, malformed, equal to the host of `FAASBOX_PUBLIC_URL`, or on a demo instance — no page is served and a startup line says why. It must name a host of its own; [10 - Deployment](10-deployment.md#serving-public-pages) says why, and what the second name takes.
+`FAASBOX_PAGES_URL` follows the same model for the [public route](05-triggers.md#public-route) of a function: no default, a bare origin, and — absent, malformed, or equal to the host of `FAASBOX_PUBLIC_URL` — no page is served and a startup line says why. A [demo instance](15-demo-mode.md) reads it like any other. It must name a host of its own; [10 - Deployment](10-deployment.md#serving-public-pages) says why, and what the second name takes.
 
 ### Notes on the size limits
 

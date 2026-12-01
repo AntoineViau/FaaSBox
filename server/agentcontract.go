@@ -108,8 +108,8 @@ What you need to know before writing one:
 // nothing else it can reach says so — the API hands back /invoke paths, and the
 // instance route is not something an agent is told to read. Without pages it
 // says that too, so the agent does not hand out an address that answers 404 —
-// without naming a cause: an empty origin covers an absent variable, a refused
-// one and a showcase alike, and only the startup line knows which.
+// without naming a cause: an empty origin covers an absent variable and a
+// refused one alike, and only the startup line knows which.
 func pagesParagraph(pages pagesConfig) string {
 	if pages.Origin == "" {
 		return `This instance serves no public page: the operator has public pages off, and

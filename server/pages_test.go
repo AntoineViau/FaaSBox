@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,16 +74,18 @@ func TestParsePagesURL(t *testing.T) {
 	}
 }
 
-// TestPagesConfigFromEnv_DemoServesNothing covers the showcase: the variable is
-// set and valid, and nothing is mounted all the same.
-func TestPagesConfigFromEnv_DemoServesNothing(t *testing.T) {
+// TestPagesConfigFromEnv covers the reading itself: a valid variable gives the
+// origin and the host, whatever mode the instance runs in — the mode is not an
+// input any more.
+func TestPagesConfigFromEnv(t *testing.T) {
 	t.Setenv(pagesURLEnv, "http://pages.localhost:8080")
-	if _, err := pagesConfigFromEnv(false); err != nil {
+	cfg, err := pagesConfigFromEnv()
+	if err != nil {
 		t.Fatalf("a valid %s was refused: %v", pagesURLEnv, err)
 	}
-	_, err := pagesConfigFromEnv(true)
-	if err == nil || !strings.Contains(err.Error(), "demo") {
-		t.Fatalf("pagesConfigFromEnv(demo) = %v, want a refusal naming the demo", err)
+	want := pagesConfig{Origin: "http://pages.localhost:8080", Host: "pages.localhost:8080"}
+	if cfg != want {
+		t.Errorf("pagesConfigFromEnv() = %+v, want %+v", cfg, want)
 	}
 }
 
@@ -161,10 +164,26 @@ func pagesScenario(app *tests.TestApp, dir string, s tests.ApiScenario) *tests.A
 // pagesScenarioWith is pagesScenario on a chosen configuration — noPages for an
 // instance that serves none.
 func pagesScenarioWith(app *tests.TestApp, dir string, cfg pagesConfig, s tests.ApiScenario) *tests.ApiScenario {
+	return wiredPagesScenario(app, dir, cfg, false, s)
+}
+
+// showcasePagesScenario is pagesScenario on a showcase: refuseWrites on the root
+// router first, then the gate and /f/ unrecorded — the order main.go uses, which
+// is what decides who answers a POST on /f/.
+func showcasePagesScenario(app *tests.TestApp, dir string, s tests.ApiScenario) *tests.ApiScenario {
+	return wiredPagesScenario(app, dir, pagesTestConfig, true, s)
+}
+
+// wiredPagesScenario carries the body of the two above, so the wiring order is
+// written once.
+func wiredPagesScenario(app *tests.TestApp, dir string, cfg pagesConfig, showcase bool, s tests.ApiScenario) *tests.ApiScenario {
 	s.TestAppFactory = func(t testing.TB) *tests.TestApp { return app }
 	s.DisableTestAppCleanup = true
 	s.BeforeTestFunc = func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-		mountPages(e, cfg, dir)
+		if showcase {
+			e.Router.BindFunc(refuseWrites)
+		}
+		mountPages(e, cfg, dir, showcase)
 		registerFaaSRoutes(app, e, dir)
 		e.Router.GET("/_/{path...}", func(re *core.RequestEvent) error { return re.String(200, "admin") })
 		e.Router.GET("/{path...}", func(re *core.RequestEvent) error { return re.String(200, "spa") })
@@ -725,16 +744,107 @@ func TestManageContract_CarriesARoute(t *testing.T) {
 	}
 }
 
+// --- On a showcase ---
+
+// ranPageScript answers with a page whose body says it ran: a refusal that
+// carries it would mean the function was reached.
+const ranPageScript = `console.log(JSON.stringify({body: "page-ran"}));`
+
+// TestShowcasePage_SafeMethodsAreServedUnrecorded covers what a showcase now
+// does with a page: GET and HEAD reach the function, and the run leaves no
+// entry — the envelope it would carry is the visitor's.
+func TestShowcasePage_SafeMethodsAreServedUnrecorded(t *testing.T) {
+	app, dir, _ := pagesApp(t, echoPageScript)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		showcasePagesScenario(app, dir, tests.ApiScenario{
+			Name:            method + " /f/page on a showcase",
+			Method:          method,
+			URL:             pageURL("/f/page"),
+			Headers:         map[string]string{"User-Agent": "visitor-agent", "X-Forwarded-For": "203.0.113.7"},
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"trigger":"route"`, `"method":"` + method + `"`, "visitor-agent"},
+		}).Test(t)
+	}
+
+	if n := countExecutionLogs(t, app, "page"); n != 0 {
+		t.Fatalf("execution logs = %d after two pages served on a showcase, want 0", n)
+	}
+}
+
+// TestShowcasePage_FailedRunIsNotRecorded covers the failure: the fixed 500
+// proves the function ran, the log stays empty, and the server-log line of the
+// failure is still written — only the faasbox_logs entry is the path's to skip.
+func TestShowcasePage_FailedRunIsNotRecorded(t *testing.T) {
+	app, dir, _ := pagesApp(t, `throw new Error("boom")`)
+	enableServerLogs(t, app)
+	showcasePagesScenario(app, dir, tests.ApiScenario{
+		Name:            "a failing page on a showcase",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		ExpectedStatus:  500,
+		ExpectedContent: []string{`{"error":"function failed"}`},
+	}).Test(t)
+
+	if n := countExecutionLogs(t, app, "page"); n != 0 {
+		t.Fatalf("execution logs = %d after a failed page on a showcase, want 0", n)
+	}
+	if !slices.Contains(serverLogMessages(t, app), "faasbox http: execution failed") {
+		t.Error("the server log does not carry the failure")
+	}
+}
+
+// TestShowcasePage_WritesAreRefused covers the method rule on the pages host:
+// the four methods that write meet refuseWrites before the function. The script
+// answers 200 with a marker, so a 403 without it is the refusal's alone.
+func TestShowcasePage_WritesAreRefused(t *testing.T) {
+	app, dir, _ := pagesApp(t, ranPageScript)
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		showcasePagesScenario(app, dir, tests.ApiScenario{
+			Name:               method + " /f/page on a showcase",
+			Method:             method,
+			URL:                pageURL("/f/page"),
+			ExpectedStatus:     403,
+			ExpectedContent:    []string{refusalBody},
+			NotExpectedContent: []string{"page-ran"},
+		}).Test(t)
+	}
+
+	// The same script does run on a GET: the marker above was reachable.
+	showcasePagesScenario(app, dir, tests.ApiScenario{
+		Name:            "GET /f/page on a showcase",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		ExpectedStatus:  200,
+		ExpectedContent: []string{"page-ran"},
+	}).Test(t)
+}
+
+// TestShowcasePage_HostsStayApart covers the gate on a showcase: /f/ is closed
+// on the main host, and the pages host serves nothing else — not the editor.
+// The stand-ins answer 200, so each 404 is the gate's.
+func TestShowcasePage_HostsStayApart(t *testing.T) {
+	app, dir, _ := pagesApp(t, ranPageScript)
+	for _, s := range []tests.ApiScenario{
+		{Name: "/f/ on the main host", Method: http.MethodGet, URL: "/f/page", ExpectedStatus: 404, ExpectedContent: []string{`"error":"not found"`}},
+		{Name: "the editor on the pages host", Method: http.MethodGet, URL: pageURL("/"), ExpectedStatus: 404, ExpectedContent: []string{`"error":"not found"`}},
+		{Name: "the editor on the main host", Method: http.MethodGet, URL: "/", ExpectedStatus: 200, ExpectedContent: []string{"spa"}},
+	} {
+		showcasePagesScenario(app, dir, s).Test(t)
+	}
+}
+
 // --- The instance ---
 
 func TestInstancePublishesThePagesURL(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
+		demo  demoSettings
 		pages pagesConfig
-		want  string
+		want  []string
 	}{
-		{"mounted", pagesTestConfig, `"pagesUrl":"http://pages.test"`},
-		{"not mounted", noPages, `"pagesUrl":""`},
+		{"mounted", demoSettings{}, pagesTestConfig, []string{`"pagesUrl":"http://pages.test"`}},
+		{"not mounted", demoSettings{}, noPages, []string{`"pagesUrl":""`}},
+		{"mounted on a showcase", demoOn, pagesTestConfig, []string{`"demoMode":true`, `"pagesUrl":"http://pages.test"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := demoApp(t)
@@ -743,11 +853,11 @@ func TestInstancePublishesThePagesURL(t *testing.T) {
 				Method:                http.MethodGet,
 				URL:                   "/api/faasbox/instance",
 				ExpectedStatus:        200,
-				ExpectedContent:       []string{tc.want},
+				ExpectedContent:       tc.want,
 				TestAppFactory:        func(t testing.TB) *tests.TestApp { return app },
 				DisableTestAppCleanup: true,
 				BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-					e.Router.GET("/api/faasbox/instance", instanceHandler(demoSettings{}, "", tc.pages))
+					e.Router.GET("/api/faasbox/instance", instanceHandler(tc.demo, "", tc.pages))
 				},
 			}
 			s.Test(t)

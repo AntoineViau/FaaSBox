@@ -1,8 +1,10 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -101,4 +103,40 @@ func refuseDemoWrite(e *core.RequestEvent) error {
 	return e.JSON(http.StatusForbidden, map[string]string{
 		"error": "this instance is a read-only demo",
 	})
+}
+
+// muteServerLog turns PocketBase's own log off on a showcase. Every request
+// lands there with its user agent and, by default, its IP — the editor's
+// visitors and the public pages' alike — and the published credentials open the
+// admin that displays it. A showcase that published who visited it would be
+// publishing personal data.
+//
+// MaxDays 0 is PocketBase's only switch: the request logger returns early and
+// the batch handler behind app.Logger() stops writing. It is set in memory and
+// never saved, so it holds exactly as long as the flag does — an instance taken
+// out of demo mode gets its log back without anyone having to remember it. The
+// caller places it after the last save of the settings (ensureRateLimits saves
+// the very object this mutates). What the log already holds is deleted now
+// rather than at PocketBase's next six-hourly cleanup, and the bytes go with
+// the rows: a DELETE only frees pages, VACUUM rewrites the file but goes through
+// the write-ahead log, and the old frames stay there until a checkpoint resets
+// it. PocketBase vacuums on its own only when the settings are reloaded, which
+// a switch posed in memory never triggers, and never truncates the log.
+//
+// The standard logger reports a failure: app.Logger() was just muted. It does
+// not stop the startup — the six-hourly cleanup empties the table anyway once
+// MaxDays is 0.
+func muteServerLog(app core.App) {
+	app.Settings().Logs.MaxDays = 0
+	if err := app.DeleteOldLogs(time.Now()); err != nil {
+		log.Printf("faasbox: could not clear the server log of the demo — %v", err)
+		return
+	}
+	if err := app.AuxVacuum(); err != nil {
+		log.Printf("faasbox: could not compact the server log of the demo — %v", err)
+		return
+	}
+	if _, err := app.AuxNonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute(); err != nil {
+		log.Printf("faasbox: could not reset the write-ahead log of the server log — %v", err)
+	}
 }

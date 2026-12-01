@@ -104,6 +104,15 @@ func main() {
 				return fmt.Errorf("failed to enable the rate limiter: %w", err)
 			}
 
+			// A showcase keeps no server log: it would publish the IP and the
+			// user agent of every visitor to whoever signs in. After
+			// ensureRateLimits and not before — that one saves the settings
+			// object this mutates in memory, and would persist the switch.
+			// Nothing below may save the settings either.
+			if demo.Enabled {
+				muteServerLog(e.App)
+			}
+
 			// Seed the superuser from the environment, or impose it again
 			// under SUPERUSER_RESET. In a showcase too: it needs its account.
 			// Synchronous and before e.Next(), so it runs ahead of
@@ -119,7 +128,7 @@ func main() {
 			// The middleware above closes the caller; it says nothing about what
 			// the server starts for its own account, and a showcase starts none
 			// of it. Each of the five writes to the database on its own, for
-			// something nothing will ever call: an install stamps its state, a
+			// something no visitor asked for: an install stamps its state, a
 			// scheduler would execute code and log the run, the missed-run report
 			// files `missed` entries for a scheduler that is not running, a startup
 			// trigger would execute code at boot and log that too, and the hourly
@@ -174,9 +183,9 @@ func main() {
 			}
 
 			// Where the public pages are served, read once and on the same
-			// model: absent, invalid or on a showcase, the reason is printed
-			// and no /f/ route is registered.
-			pages, pagesErr := pagesConfigFromEnv(demo.Enabled)
+			// model: absent or invalid, the reason is printed and no /f/ route
+			// is registered. A showcase serves them too, unrecorded.
+			pages, pagesErr := pagesConfigFromEnv()
 			if pagesErr != nil {
 				reportPagesDisabled(pagesErr)
 				pages = noPages
@@ -187,7 +196,7 @@ func main() {
 			// answers 404 under /f/ instead of the SPA catch-all. It lands on
 			// the root router and covers every route, PocketBase's included,
 			// whatever the order they are added in.
-			mountPages(e, pages, functionsDir)
+			mountPages(e, pages, functionsDir, demo.Enabled)
 
 			// What this instance is (public, both modes): the mode the sign-in
 			// form reads to fill itself in on a showcase, the name the editor

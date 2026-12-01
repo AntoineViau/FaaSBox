@@ -38,7 +38,7 @@ So an old entry can show a name the editor no longer uses. That is the intended 
 Two consequences:
 
 - **The four headers FaaSBox refuses to forward are not stored either.** `x-api-key`, `authorization`, `cookie` and `proxy-authorization` never enter the envelope, so they never reach this collection. Every other header does — including anything custom your callers send, so treat this column as you would any request log.
-- **A public route logs its visitors.** Every request on `/f/` that reaches the function writes one entry, envelope included — the visitor's `user-agent`, and `x-forwarded-for` when a proxy adds it. The count is bounded by retention, not by any quota: a busy page fills the history faster than anything else.
+- **A public route logs its visitors.** Every request on `/f/` that reaches the function writes one entry, envelope included — the visitor's `user-agent`, and `x-forwarded-for` when a proxy adds it. The count is bounded by retention, not by any quota: a busy page fills the history faster than anything else. A [demo instance](15-demo-mode.md#what-a-visit-leaves-behind) records none of them: its history is readable by anyone, so a page served there leaves no entry.
 - **Entries are bigger than they used to be**, and more of them hit the 4 KB cap below. That is the price of the context; raise `FAASBOX_MAX_LOG_PAYLOAD` if your callers send headers worth keeping.
 
 ## Output Truncation
@@ -95,7 +95,7 @@ Reaching the collection this way needs a superuser token, which is full power ov
 
 The admin UI has a `Logs` entry of its own, and it is **not** this. That one is PocketBase's internal record of HTTP requests — one line per call, with its URL, status, duration, IP and user agent — and it knows nothing about what your functions printed. You will see your `/invoke/{name}` calls listed there, but their output is only in `faasbox_logs`.
 
-Two things follow. It lives in a separate file, `pb_data/auxiliary.db`, so [Litestream replication](14-litestream-replication.md) does not carry it and a restored instance starts with it empty. And unlike your execution history it is not encrypted, so it holds those `/invoke/{name}` URLs — function names included — as plain text on the instance disk. Its retention is set in that same `Logs` view, under the `Logs settings` button — five days by default, `0` to stop recording requests entirely. FaaSBox never changes it, and no environment variable does either.
+Two things follow. It lives in a separate file, `pb_data/auxiliary.db`, so [Litestream replication](14-litestream-replication.md) does not carry it and a restored instance starts with it empty. And unlike your execution history it is not encrypted, so it holds those `/invoke/{name}` URLs — function names included — as plain text on the instance disk. Its retention is set in that same `Logs` view, under the `Logs settings` button — five days by default, `0` to stop recording requests entirely. FaaSBox leaves it alone, and no environment variable sets it — with one exception: a [demo instance](15-demo-mode.md#what-a-visit-leaves-behind) turns it off and empties it, for as long as the flag is on, because its visitors' addresses would be readable by anyone who signs in.
 
 ## Debugging with Stderr
 

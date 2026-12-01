@@ -2,7 +2,8 @@
 
 `FAASBOX_DEMOMODE=true` turns an instance into a **showcase**: a FaaSBox anyone
 can visit, look around, and change nothing in. It is what you deploy to show the
-product, not to run anything with it.
+product, not to work with it: the only code it runs is its public pages, and
+they leave nothing behind.
 
 ## Turning it on
 
@@ -43,15 +44,42 @@ agents. What it stops:
 - the **dependency install** that normally runs at startup;
 - the **hourly prune** of the execution logs — the history on display is
   precisely what has to stay intact;
-- **public pages**: `/f/` answers `404`, even with `FAASBOX_PAGES_URL` set — a
-  page runs code and writes a log entry on a `GET`, which the read-only rule
-  below cannot refuse by its method. Public routes are displayed, as not served.
+- **PocketBase's own log** — the **Logs** section of the admin at `/_/` — for
+  the reason given under [What a visit leaves behind](#what-a-visit-leaves-behind).
 
 An **AI agent cannot connect** to a demo instance, neither by API key nor by
 OAuth: every MCP message is a `POST`. The **AI Agent** page still displays the
 endpoint, the configuration snippets and the agents authorized before the
 freeze, and `/llms.txt` is still served — the showcase shows the feature, it
 does not serve it.
+
+**Public pages are served**, and they are the one thing a showcase runs. With
+`FAASBOX_PAGES_URL` set, a function opened by an active
+[public route](05-triggers.md#public-route) answers on the pages host as it
+would on any instance, on a `GET` or a `HEAD`: the read-only rule below refuses
+every other method with a `403`, on `/f/` as anywhere else. The editor shows
+each route's address, clickable, and nothing that would change it. What a
+showcase changes is what a visit leaves behind.
+
+## What a visit leaves behind
+
+**A page's run is not recorded.** On an ordinary instance every request on `/f/`
+writes an entry to the execution history, and that entry carries the request
+envelope — the visitor's user agent, and the address a proxy forwards. On a
+showcase, whoever signs in with the published credentials reads that history.
+So the run leaves no entry: the history on display stays as you seeded it, and
+a page called in a loop grows it by nothing.
+
+**PocketBase's own log is off.** That log records every HTTP request with its IP
+address and user agent — the editor's visitors and the pages' alike — and the
+published credentials open the admin that displays it. A showcase turns it off
+for as long as the flag is on, and empties it at startup. The setting is not
+saved: restart without the flag and the log comes back with the retention it
+had.
+
+The flip side is that **a page that breaks on a showcase leaves nothing to
+read**: neither the execution history nor the server log says why. Debug it
+with the flag off, the way you seed.
 
 ## How the read-only rule works
 
@@ -67,7 +95,7 @@ the HTTP method rather than the route, which is what makes it hold: a route
 added later is refused by default, without anyone having to remember it.
 
 Deciding by method means two families of exception, and both are worth knowing
-if you are reading server logs.
+if a request is refused where you did not expect it.
 
 Three writes are allowed by name, because without them nobody could look at
 anything: signing in, revalidating the session when the page loads, and placing
@@ -114,6 +142,15 @@ the admin has none.
 Seed it before you freeze it: start it normally, write the functions, triggers
 and secrets you want on display, run them a few times so the history has
 something in it, then restart with the flag on.
+
+**Seed the pages a showcase serves so that they write nothing and install
+nothing.** FaaSBox does not stop a function from writing into its own folder on
+disk: on a showcase, anyone who visits the page triggers that write, and nothing
+records it. And a showcase skips the dependency install at startup, so a
+function with npm dependencies would install them on a visitor's request —
+reaching the network, and recording its install state, again on every visit
+for as long as the install fails. A page made of the function's own code alone
+is what a showcase is for.
 
 That restart is the cost of the design. Because the rule never looks at who is
 connected, there is no signed-in state that lets you edit a showcase in place —

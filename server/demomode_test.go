@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -375,5 +378,60 @@ func TestDemoModeKeepsTheOAuthReadsOpen(t *testing.T) {
 			})
 			s.Test(t)
 		})
+	}
+}
+
+// TestMuteServerLog covers the showcase's server log: what it held is gone,
+// nothing new lands there, and the switch was never saved. Each claim starts
+// from a log that does persist — the test app ships with MaxDays at 0, and
+// "MaxDays is 0" or "the reload gives the same value back" would hold without
+// the code under test.
+func TestMuteServerLog(t *testing.T) {
+	app := demoApp(t)
+	enableServerLogs(t, app)
+	saved := app.Settings().Logs.MaxDays
+
+	app.Logger().Info("a visitor came by from 203.0.113.7")
+	if len(serverLogMessages(t, app)) == 0 {
+		t.Fatal("the server log holds nothing before the switch; the test proves nothing")
+	}
+	files, err := filepath.Glob(filepath.Join(app.DataDir(), "auxiliary.db*"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no auxiliary.db file under %s (%v)", app.DataDir(), err)
+	}
+
+	muteServerLog(app)
+
+	// Gone from the bytes, not only from the table: the main file and the
+	// write-ahead log, where the line sat before any checkpoint.
+	for _, f := range files {
+		content, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(content, []byte("203.0.113.7")) {
+			t.Errorf("%s still carries the visitor's address after muteServerLog", filepath.Base(f))
+		}
+	}
+
+	if got := app.Settings().Logs.MaxDays; got != 0 {
+		t.Fatalf("Logs.MaxDays = %d after muteServerLog, want 0", got)
+	}
+	if got := serverLogMessages(t, app); len(got) != 0 {
+		t.Fatalf("the server log still holds %q after muteServerLog", got)
+	}
+
+	app.Logger().Info("another visitor came by")
+	if got := serverLogMessages(t, app); len(got) != 0 {
+		t.Fatalf("the server log took %q after muteServerLog", got)
+	}
+
+	// Read back from the database: the value saved before the switch, so the
+	// switch lives in memory only.
+	if err := app.ReloadSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.Settings().Logs.MaxDays; got != saved {
+		t.Fatalf("Logs.MaxDays = %d once reloaded, want the saved %d", got, saved)
 	}
 }

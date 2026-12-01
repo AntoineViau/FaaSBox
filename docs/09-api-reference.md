@@ -607,7 +607,7 @@ header, and to show the public URL of a function.
     {
       "demoMode": true,
       "name": "toto",
-      "pagesUrl": "",
+      "pagesUrl": "https://pages.example.com",
       "email": "demo@example.com",
       "password": "demo"
     }
@@ -621,8 +621,8 @@ credentials follow: a label is not a secret.
 `pagesUrl` is the origin the [public route](#14-public-route) is served on, as
 [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) set it, the default
 port removed. It is **always** present too, and empty when no page is served:
-the variable is not set, its value was refused, or the instance is a demo. It is
-no secret either — it is in every link to a page.
+the variable is not set, or its value was refused. A demo instance publishes it
+like any other. It is no secret either — it is in every link to a page.
 
 The two credential fields exist only in demo mode, and they are exactly what
 `FAASBOX_DEMOMODE_EMAIL` and `FAASBOX_DEMOMODE_PASSWORD` hold — empty strings
@@ -672,6 +672,12 @@ one of them to know what this instance supports.
 The practical effect is that no agent can authorize itself against a demo
 instance, and none can call it: every MCP message is a `POST`.
 
+**The [public route](#14-public-route) is served**, on `GET` and `HEAD`; its
+other methods fall with the rest. It runs code on a `GET`, and that is the one
+read a demo cannot leave as it is: on an ordinary instance the run writes an
+entry carrying the visitor's request. On a demo it writes nothing — the run is
+not recorded, and the history stays as it was seeded.
+
 Nothing else changes: no collection gains an access rule, and the session a
 visitor opens is an ordinary superuser session.
 
@@ -704,7 +710,7 @@ It is not a field of [Instance Mode](#12-instance-mode) on purpose: that endpoin
 
 Runs a function that a trigger of kind `"route"` publishes, for anyone who asks, and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side.
 
-- **Where**: only on the host [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) names, compared with the `Host` header as received. On that host nothing else answers — not the Editor, not `/api/`, not the admin, all `404`. On every other host, `/f/` answers `404` and runs nothing. Without the variable, or on a demo instance, no function is served: `/f/` answers `404` on every host and every method.
+- **Where**: only on the host [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) names, compared with the `Host` header as received. On that host nothing else answers — not the Editor, not `/api/`, not the admin, all `404`. On every other host, `/f/` answers `404` and runs nothing. Without the variable, no function is served: `/f/` answers `404` on every host and every method. A [demo instance](#what-a-demo-instance-refuses) serves it too, on `GET` and `HEAD`: the other methods answer `403` there, and no run is recorded in the execution history.
 - **Path Parameter**: `{idOrName}`, resolved by the [same rule](#which-one-the-segment-designates) as everywhere else.
 - **Request Body**: same rules as [Invoke a Function](#1-invoke-a-function) — valid UTF-8, `FAASBOX_MAX_BODY_SIZE` at most, `400` and `413` otherwise.
 - **What the function receives**: the same envelope as `/invoke`, with `"trigger": "route"`, the method used, and `path` set to `/f/{idOrName}`. `x-api-key`, `authorization`, `cookie` and `proxy-authorization` are removed.
@@ -719,7 +725,7 @@ Runs a function that a trigger of kind `"route"` publishes, for anyone who asks,
     - `502`: The function's output is not a valid response envelope, or was cut at the capture limit. The message names the rule.
     - `504`: `{"error":"function timed out"}` (> 30s).
 
-Every request that reaches a function is recorded in the [execution logs](07-execution-logs.md) with `trigger: "route"`, its envelope included.
+Every request that reaches a function is recorded in the [execution logs](07-execution-logs.md) with `trigger: "route"`, its envelope included — except on a demo instance, which records none.
 
 ```bash
 curl -i https://pages.example.com/f/hello?name=Ada

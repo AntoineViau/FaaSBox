@@ -169,7 +169,7 @@ That is what a page for a browser needs, and a webhook from a sender that cannot
 - **It follows the function** like any trigger: a rename moves the page to the new name — the id keeps working — and deleting the function deletes the route.
 - A route carries no schedule (the server refuses one), and its payload, max queue, delay and timezone are ignored: what the function is handed is the request.
 
-The pages are served on a host of their own, declared by `FAASBOX_PAGES_URL`, and never next to the Editor. On an instance where that variable is not set — or on a [demo instance](15-demo-mode.md) — the option is greyed out and says why, and a public route already saved is shown as **not served**: `/f/` answers `404`, and the route is kept and starts serving once the pages are turned on. See [10 - Deployment](10-deployment.md#serving-public-pages).
+The pages are served on a host of their own, declared by `FAASBOX_PAGES_URL`, and never next to the Editor. On an instance where that variable is not set, the option is greyed out and says why, and a public route already saved is shown as **not served**: `/f/` answers `404`, and the route is kept and starts serving once the pages are turned on. See [10 - Deployment](10-deployment.md#serving-public-pages). A [demo instance](15-demo-mode.md) serves its pages too, on `GET` and `HEAD` only, and records none of their runs; its routes show their address, and nothing in them can be edited.
 
 A public route runs in the same execution slots as everything else. A visitor who keeps them busy makes `/invoke` answer `429` and makes scheduled runs wait; there is no separate quota for `/f/` and no rate limit on it.
 

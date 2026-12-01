@@ -192,7 +192,7 @@ the separation. A value that is absent, malformed or refused takes the pages
 down and leaves the rest of the server running, and a line at startup says why:
 `/f/` then answers `404` everywhere, so a link to a page no longer served lands
 on a plain "not found", never on the Editor. A [demo instance](15-demo-mode.md)
-serves no page, whatever the variable says.
+serves its pages too, on `GET` and `HEAD` only, and records none of their runs.
 
 **A subdomain is fine because the Editor never keeps its session in a cookie.**
 A page can set a cookie on the parent domain; with nothing of the Editor's

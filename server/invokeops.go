@@ -54,16 +54,22 @@ func (e *errOutputUnusable) Error() string {
 }
 
 // invocationPath is what one caller of the verb decides: which function a
-// segment designates for it, and what stdout must be to count as an answer.
+// segment designates for it, what stdout must be to count as an answer, and
+// whether the run is recorded.
 //
-// Three callers share the verb and differ on exactly these two points. /invoke
-// and MCP resolve under the scope of a key and accept any stdout; /f/ resolves
-// only what a public route opened and requires a response envelope. Everything
-// else — the slot, the dependency outcome, the status of the run, its log entry
-// — is the verb's, and is written once, below.
+// Three callers share the verb and differ on exactly these points. /invoke and
+// MCP resolve under the scope of a key and accept any stdout; /f/ resolves only
+// what a public route opened and requires a response envelope, and on a
+// showcase it leaves no log entry. Everything else — the slot, the dependency
+// outcome, the status of the run — is the verb's, and is written once, below.
 type invocationPath struct {
 	resolve func(app core.App, idOrName string) (*core.Record, error)
 	decode  func(stdout string, truncated bool) (any, error)
+	// unrecorded keeps the run out of faasbox_logs. Only /f/ on a showcase
+	// sets it: the entry would carry the visitor's envelope — user agent and
+	// forwarded address included — to everyone who signs in with the published
+	// credentials, and a showcase skips the prune that would bound it.
+	unrecorded bool
 }
 
 // scopedInvocation is the path /invoke and invoke_function take: the function
@@ -96,7 +102,8 @@ type invokeOutcome struct {
 // same publication of the dependency state, same log entry, and the two must not
 // diverge (cf. the parity rule between the immediate and the scheduled path).
 //
-// path says how the segment resolves and what stdout must be (invocationPath).
+// path says how the segment resolves, what stdout must be and whether the run
+// is recorded (invocationPath).
 // in carries the envelope stdin receives and the trigger the log entry records.
 // Both are built by the caller — invoke.go and pages.go from the request they
 // hold, mcptools.go from an agent's arguments — because only the caller knows
@@ -151,29 +158,32 @@ func invokeFunction(ctx context.Context, app core.App, functionsDir string, path
 		result, decodeErr = path.decode(res.Stdout, res.StdoutTruncated)
 	}
 
-	// Record the run. Only errNotFound stays out: nothing ran, so there is no
+	// Record the run. errNotFound stays out: nothing ran, so there is no
 	// execution to record. A dependency install that failed did take place and
 	// earns its line, at the same title as on the cron path — the path where
-	// someone is waiting for an answer was the one explaining nothing.
+	// someone is waiting for an answer was the one explaining nothing. The one
+	// path that records nothing at all says so itself (unrecorded).
 	var notFound *errNotFound
 	if !errors.As(res.Err, &notFound) {
-		status := "success"
-		if res.TimedOut {
-			status = "timeout"
-		} else if res.Err != nil || decodeErr != nil {
-			status = "error"
+		if !path.unrecorded {
+			status := "success"
+			if res.TimedOut {
+				status = "timeout"
+			} else if res.Err != nil || decodeErr != nil {
+				status = "error"
+			}
+			recordExecution(app, logEntry{
+				FunctionId:     fn.Id,
+				FunctionName:   name,
+				Trigger:        in.Trigger,
+				Status:         status,
+				DurationMs:     res.Duration.Milliseconds(),
+				Stdout:         res.Stdout,
+				Stderr:         res.Stderr,
+				RequestPayload: in.Envelope,
+				ExitCode:       res.ExitCode,
+			})
 		}
-		recordExecution(app, logEntry{
-			FunctionId:     fn.Id,
-			FunctionName:   name,
-			Trigger:        in.Trigger,
-			Status:         status,
-			DurationMs:     res.Duration.Milliseconds(),
-			Stdout:         res.Stdout,
-			Stderr:         res.Stderr,
-			RequestPayload: in.Envelope,
-			ExitCode:       res.ExitCode,
-		})
 
 		// Same rule for the server log, and the same reason: a failure the caller
 		// is told about still has to leave something behind for whoever reads the

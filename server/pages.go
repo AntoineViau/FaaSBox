@@ -33,8 +33,9 @@ import (
 // editor and a page, whatever the operator configured.
 //
 // What a function answers is decoded by responseenvelope.go; running it is the
-// shared verb of invokeops.go, with the two decisions that are this route's own:
-// how a segment resolves (routedFunction) and what stdout must be.
+// shared verb of invokeops.go, with the decisions that are this route's own:
+// how a segment resolves (routedFunction), what stdout must be, and — on a
+// showcase — that the run is not recorded.
 
 // pagesURLEnv names the origin the public pages are served on.
 const pagesURLEnv = "FAASBOX_PAGES_URL"
@@ -52,16 +53,9 @@ type pagesConfig struct {
 var noPages = pagesConfig{}
 
 // pagesConfigFromEnv reads FAASBOX_PAGES_URL. The error is the reason the pages
-// will not be served, worded for whoever reads the startup output.
-//
-// A showcase serves none, whatever the variable says. GET /f/... runs code and
-// writes a log entry, and refuseWrites decides by method: its list of writing
-// GETs names exact pairs, and a family of paths cannot be closed that way. Not
-// mounting the route is the closure that holds.
-func pagesConfigFromEnv(demoMode bool) (pagesConfig, error) {
-	if demoMode {
-		return noPages, errors.New("this instance is a read-only demo")
-	}
+// will not be served, worded for whoever reads the startup output. A showcase
+// reads it the same way: what it does with the pages is mountPages' business.
+func pagesConfigFromEnv() (pagesConfig, error) {
 	return parsePagesURL(os.Getenv(pagesURLEnv), os.Getenv(publicURLEnv))
 }
 
@@ -131,14 +125,24 @@ const pageRoute = "/f/{name}"
 // against the GET /{path...} catch-all, which ServeMux finds both more and less
 // specific. GET covers HEAD. OPTIONS never reaches the function: PocketBase's
 // CORS middleware answers a preflight before any route.
-func mountPages(e *core.ServeEvent, cfg pagesConfig, functionsDir string) {
+//
+// **A showcase serves the pages too, and records none of their runs.** A GET on
+// /f/ runs code, and on an ordinary instance it writes a log entry carrying the
+// visitor's envelope. refuseWrites cannot close that by method — its list of
+// writing GETs names exact pairs, and /f/ is a family of paths — so the write
+// is removed instead: the run is unrecorded, and the GET writes nothing. The
+// four other methods are registered all the same; refuseWrites, posed first,
+// answers them 403 like any other write.
+func mountPages(e *core.ServeEvent, cfg pagesConfig, functionsDir string, showcase bool) {
 	e.Router.BindFunc(pagesHostGate(cfg.Host))
 	if cfg == noPages {
 		return
 	}
+	path := routedInvocation
+	path.unrecorded = showcase
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		e.Router.Route(method, pageRoute, func(re *core.RequestEvent) error {
-			return pageHandler(re, functionsDir)
+			return pageHandler(re, functionsDir, path)
 		})
 	}
 }
@@ -213,14 +217,15 @@ func routedFunction(app core.App, idOrName string) (*core.Record, error) {
 
 // pageHandler answers /f/{idOrName}: transport only, like invokeHandler. It
 // reads the body through the same bounds, builds the same envelope with
-// "trigger": "route", and writes the response the function described.
-func pageHandler(e *core.RequestEvent, functionsDir string) error {
+// "trigger": "route", and writes the response the function described. path is
+// routedInvocation, recorded or not as mountPages decided.
+func pageHandler(e *core.RequestEvent, functionsDir string, path invocationPath) error {
 	body, refused := readInvocationBody(e.Request)
 	if refused != nil {
 		return e.JSON(refused.status, map[string]string{"error": refused.message})
 	}
 
-	outcome, err := invokeFunction(e.Request.Context(), e.App, functionsDir, routedInvocation,
+	outcome, err := invokeFunction(e.Request.Context(), e.App, functionsDir, path,
 		e.Request.PathValue("name"), newHTTPInput(e.Request, body, triggerRoute))
 	if err != nil {
 		return answerPageFailure(e, outcome, err)
@@ -240,7 +245,8 @@ func pageHandler(e *core.RequestEvent, functionsDir string) error {
 //
 // Every body is fixed or comes from one of our error types — never stdout,
 // never stderr, never the raw execution error: the caller is anyone at all.
-// The detail is in faasbox_logs, and in the server log.
+// The detail is in faasbox_logs, and in the server log — except on a showcase,
+// which keeps neither: its author debugs the page with the demo mode off.
 func answerPageFailure(e *core.RequestEvent, outcome invokeOutcome, err error) error {
 	var notFound *errNotFound
 	switch {

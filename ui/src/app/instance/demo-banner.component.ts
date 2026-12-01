@@ -30,7 +30,7 @@ import { ZardIconComponent } from '@shared/components/icon';
           <span class="text-base font-bold tracking-widest">DEMO MODE</span>
         </span>
         <span class="text-sm font-medium text-yellow-950/80">
-          everything is visible, nothing runs and nothing can be changed.
+          everything is visible, nothing can be changed, and only the public pages run.
         </span>
       </div>
     }
