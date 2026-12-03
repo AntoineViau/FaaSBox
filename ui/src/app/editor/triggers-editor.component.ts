@@ -16,6 +16,7 @@ import { DEFAULT_SCHEDULE } from '@/editor/cron-presets';
 import { TriggerCardComponent, type TriggerRow } from '@/editor/trigger-card.component';
 import { BROWSER_TIMEZONE } from '@/editor/timezone-select.component';
 import { errorText } from '@/editor/error-text';
+import type { SyncOutcome } from '@/editor/remote-change';
 import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import { ZardAlertComponent } from '@shared/components/alert';
 import { ZardButtonComponent } from '@shared/components/button';
@@ -156,6 +157,45 @@ export class TriggersEditorComponent {
    */
   reload(): void {
     this.load(this.functionId());
+  }
+
+  /**
+   * Re-reads the triggers after they were written elsewhere, and leaves alone
+   * what was typed: the rows are replaced only over an untouched panel, and a
+   * collision is reported rather than settled.
+   *
+   * Whatever the outcome, what was read becomes the reference the next Save
+   * reconciles against. After a collision that Save therefore makes the
+   * database match the screen — a trigger added elsewhere and not on screen is
+   * removed — which is what keeping one's own version means.
+   *
+   * A panel that is saving or loading is left out: its own round trip is about
+   * to settle what it holds. A read that fails says nothing either way.
+   */
+  async sync(): Promise<SyncOutcome> {
+    const functionId = this.functionId();
+    if (!functionId || this.saving() || this.isLoading()) return 'unchanged';
+    let items: FaasboxTrigger[];
+    try {
+      items = (await firstValueFrom(this.triggersService.list(functionId))).items;
+    } catch {
+      return 'unchanged';
+    }
+    if (this.functionId() !== functionId || this.saving() || this.isLoading()) return 'unchanged';
+
+    const fresh = new Map(items.map((item) => [item.id, this.toRow(item)]));
+    if (sameTriggers([...this.saved().values()], fresh)) return 'unchanged';
+    if (!this.isDirty()) {
+      this.rows.set(byNameDescending([...fresh.values()]));
+      this.snapshot();
+      return 'applied';
+    }
+    if (sameTriggers(this.rows(), fresh)) {
+      this.snapshot();
+      return 'unchanged';
+    }
+    this.saved.set(fresh);
+    return 'conflict';
   }
 
   private async load(functionId: string): Promise<void> {
@@ -354,6 +394,28 @@ function sameRow(a: TriggerRow, b: TriggerRow): boolean {
     a.startupDelayMinutes === b.startupDelayMinutes &&
     a.timezone === b.timezone
   );
+}
+
+/**
+ * The rows hold what the database holds, as load() would show it. The payload is
+ * compared once stored — parsed by Save, formatted by load() — so that a payload
+ * typed on one line does not read as a change once it comes back indented.
+ */
+function sameTriggers(rows: TriggerRow[], fresh: Map<string, TriggerRow>): boolean {
+  if (rows.length !== fresh.size) return false;
+  return rows.every((row) => {
+    const stored = fresh.get(row.id);
+    return !!stored && sameRow(asStored(row), stored);
+  });
+}
+
+function asStored(row: TriggerRow): TriggerRow {
+  const text = row.payload.trim();
+  try {
+    return { ...row, payload: formatPayload(text ? JSON.parse(text) : {}) };
+  } catch {
+    return row;
+  }
 }
 
 /** What names a trigger in a message: its name, or its schedule for an unnamed one. */

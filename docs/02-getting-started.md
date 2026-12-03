@@ -119,7 +119,7 @@ One thing it cannot do: **creating an API key record by hand gives you no usable
 ## 4. Create Your First Function
 
 1.  Open the **FaaS Editor**.
-2.  Click the **+** button next to *Functions* in the left sidebar. The reload button beside it re-reads from the server the list and the function you have open, with every one of its tabs. Nothing is read again on its own, so a function created or changed from the [management API](09-api-reference.md), by an [AI agent](13-ai-agents.md), from the PocketBase admin UI or in another tab shows up when you ask for it. If you have unsaved changes, it asks before discarding them; say no and only the list is reloaded, your changes left as they are.
+2.  Click the **+** button next to *Functions* in the left sidebar. A function created, changed or deleted elsewhere — from the [management API](09-api-reference.md), by an [AI agent](13-ai-agents.md), from the PocketBase admin UI or in another tab — shows up on its own, and the function and tab you have open stay where they are. What you typed and have not saved is never overwritten: if the same part was changed on both sides, a banner says so and offers **Reload**, to show the server's version, or **Keep mine**, which your next save writes over it. If the function you have open is deleted elsewhere, the editor goes back to its empty state and says so. The reload button beside the **+** re-reads everything on demand, the **Files** tab and the logs included; if you have unsaved changes, it asks before discarding them — say no and only the list is reloaded, your changes left as they are.
 3.  Name it `hello-world`.
 4.  In the **Script** tab, write the following:
 

@@ -1,10 +1,19 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 
 import type { DepsStateMessage, FaasboxFunction } from '@/models/faasbox-function.model';
 import { FunctionsService } from '@/editor/functions.service';
+import { fresher, type RemoteChange, withRecord } from '@/editor/remote-change';
 import { defaultBody, defaultHeaders, serializeHeaders } from '@/editor/request-headers';
+
+/**
+ * How long the change feed waits for quiet before handing a burst over. An
+ * agent writing a function and its triggers in one transaction emits one event
+ * per record; they are one change, and re-reading once is what they deserve.
+ */
+const REMOTE_CHANGE_QUIET_MS = 300;
 
 type FunctionsState = {
   functions: FaasboxFunction[];
@@ -64,38 +73,134 @@ export const FunctionsStore = signalStore(
       });
     };
 
+    /** One function as the server holds it now, or null when it is gone. */
+    const readOne = async (id: string): Promise<FaasboxFunction | null> => {
+      try {
+        return await firstValueFrom(functionsService.get(id));
+      } catch (e) {
+        if (e instanceof HttpErrorResponse && e.status === 404) return null;
+        throw e;
+      }
+    };
+
     /**
-     * Re-reads the dependency state of every function. Messages emitted while
-     * the stream was down are gone, so a reconnection that only resumed
-     * listening would keep an "installing" nothing will ever lift. Only the two
-     * fields are taken from the fresh copy — the rest of each record may hold
-     * edits this reload has no business undoing.
+     * Puts the re-read records in the list: a gone one leaves it, the others go
+     * through withRecord. The list is read *after* the round trip, so whatever
+     * landed meanwhile is kept.
      */
-    const refreshDepsState = async (): Promise<void> => {
-      const res = await firstValueFrom(functionsService.list());
-      const fresh = new Map(res.items.map((f) => [f.id, f]));
-      patchState(store, {
-        functions: store.functions().map((f) => {
-          const latest = fresh.get(f.id);
-          return latest
-            ? { ...f, depsStatus: latest.depsStatus, depsError: latest.depsError }
-            : f;
-        }),
+    const mergeRecords = (ids: string[], fresh: (FaasboxFunction | null)[]): void => {
+      let functions = store.functions();
+      ids.forEach((id, i) => {
+        const latest = fresh[i];
+        functions = latest ? withRecord(functions, latest) : functions.filter((f) => f.id !== id);
       });
+      patchState(store, { functions });
     };
 
     return {
       applyDepsState,
-      refreshDepsState,
 
       /**
-       * Opens the dependency state channel and returns the function that closes
-       * it. The caller owns the lifetime; the store owns the state it lands in.
+       * Re-reads what a remote change points at, in the background: neither
+       * isLoading nor error moves, since either would blank or freeze a list
+       * that is still right as far as anyone knows. Returns false when nothing
+       * could be read, the list left as it was.
+       *
+       * After a reconnection the whole list is read again, dependency fields
+       * included: what was pushed during the gap is lost, and a stale
+       * "installing" would otherwise stay on screen with nothing to ever lift
+       * it. A record the store holds in a newer version is kept all the same.
+       * Otherwise only the records named are read, by id.
        */
-      startDepsStateSync(): () => void {
-        return functionsService.subscribeDepsState(applyDepsState, () => {
-          void refreshDepsState();
+      async syncFunctions(change: RemoteChange): Promise<boolean> {
+        try {
+          if (change.everything) {
+            const res = await firstValueFrom(functionsService.list());
+            const known = new Map(store.functions().map((f) => [f.id, f]));
+            patchState(store, {
+              functions: res.items.map((latest) => {
+                const held = known.get(latest.id);
+                return held && latest.updated < held.updated ? held : latest;
+              }),
+            });
+            return true;
+          }
+          const ids = [...change.functionIds];
+          if (ids.length === 0) return true;
+          mergeRecords(ids, await Promise.all(ids.map(readOne)));
+          return true;
+        } catch (e) {
+          // Kept visible: a feed that silently stops applying is a live display
+          // that has become a fiction.
+          console.warn('faasbox: could not re-read the changed functions', e);
+          return false;
+        }
+      },
+
+      /**
+       * Opens the change feed and returns the function that closes it. Install
+       * states land in the store as they arrive. Writes to functions and
+       * triggers are gathered until the feed has been quiet for a moment, then
+       * handed to `onChange` as one change — which re-reads through
+       * syncFunctions, since it has to see the open function before and after.
+       *
+       * **One change is handled at a time.** Two handled side by side could
+       * finish in the wrong order — the older re-read applied last, the panels
+       * re-reading over each other — and nothing would come to correct it.
+       * Signals arriving meanwhile wait, gathered, and go out as the next
+       * change once the current one is done.
+       */
+      startLiveSync(onChange: (change: RemoteChange) => Promise<void>): () => void {
+        let functionIds = new Set<string>();
+        let triggerFunctionIds = new Set<string>();
+        let everything = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let handling = false;
+        let closed = false;
+
+        const pending = () => functionIds.size > 0 || triggerFunctionIds.size > 0 || everything;
+        const flush = () => {
+          timer = null;
+          // The change in hand calls back here when it is done.
+          if (handling || closed) return;
+          const change: RemoteChange = { functionIds, triggerFunctionIds, everything };
+          functionIds = new Set();
+          triggerFunctionIds = new Set();
+          everything = false;
+          handling = true;
+          onChange(change)
+            .catch((e) => console.warn('faasbox: could not apply a remote change', e))
+            .finally(() => {
+              handling = false;
+              if (pending()) settle();
+            });
+        };
+        const settle = () => {
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(flush, REMOTE_CHANGE_QUIET_MS);
+        };
+
+        const close = functionsService.subscribeChanges({
+          onDepsState: applyDepsState,
+          onFunctionChanged: (id) => {
+            functionIds.add(id);
+            settle();
+          },
+          onTriggerChanged: (id) => {
+            triggerFunctionIds.add(id);
+            settle();
+          },
+          onReconnect: () => {
+            everything = true;
+            settle();
+          },
         });
+
+        return () => {
+          closed = true;
+          if (timer !== null) clearTimeout(timer);
+          close();
+        };
       },
 
       async loadFunctions(): Promise<void> {
@@ -149,7 +254,9 @@ console.log(JSON.stringify({ message: "Hello from ${name}!", visitor, header, se
         );
         // The selection is not touched here: it belongs to the URL, and the
         // editor navigates to the new function so the address bar follows.
-        patchState(store, { functions: [...store.functions(), created] });
+        // Merged rather than appended: the echo of this very creation may have
+        // been re-read and listed before this response came back.
+        patchState(store, { functions: withRecord(store.functions(), created) });
         return created;
       },
 
@@ -163,16 +270,13 @@ console.log(JSON.stringify({ message: "Hello from ${name}!", visitor, header, se
       ): Promise<FaasboxFunction> {
         const updated = await firstValueFrom(functionsService.update(id, data));
         patchState(store, {
-          functions: store.functions().map((f) =>
-            f.id === id
-              ? // The dependency fields keep whatever the store holds. The install
-                // is scheduled synchronously by the save hook, so this response
-                // left the server carrying "pending" — and the channel has very
-                // likely pushed "installing" past it before this promise settled.
-                // Applying the response wholesale would walk the display backwards.
-                { ...updated, depsStatus: f.depsStatus, depsError: f.depsError }
-              : f,
-          ),
+          // Through fresher, for both of its rules. The install is scheduled
+          // synchronously by the save hook, so this response left the server
+          // carrying "pending" — and the channel has very likely pushed
+          // "installing" past it before this promise settled. And a re-read of
+          // a write made elsewhere after this one may already be in the store.
+          // Mapped, never added: a function deleted meanwhile stays deleted.
+          functions: store.functions().map((f) => (f.id === id ? fresher(f, updated) : f)),
         });
         return updated;
       },

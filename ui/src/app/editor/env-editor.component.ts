@@ -11,6 +11,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { FunctionsService } from '@/editor/functions.service';
 import { FunctionsStore } from '@/editor/functions.store';
+import type { SyncOutcome } from '@/editor/remote-change';
 import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import { ZardButtonComponent } from '@shared/components/button';
 import { ZardIconComponent } from '@shared/components/icon';
@@ -154,6 +155,52 @@ export class EnvEditorComponent {
     void this.load(this.functionId());
   }
 
+  /**
+   * Re-reads the variables after the function was written elsewhere, and
+   * leaves alone what was typed: they are applied only over an untouched
+   * panel, and a collision is reported rather than settled. The reveal state is
+   * kept, unlike reload(): nobody asked to see the values masked again.
+   *
+   * Whatever the outcome, what was read becomes the reference isDirty compares
+   * against — so a second signal carrying the same values says nothing new, and
+   * a Save after a collision writes the screen over them knowingly.
+   *
+   * A panel that is saving is left out: its own save is about to settle what it
+   * holds, and comparing in mid-flight would take that echo for someone else.
+   * A read that fails says nothing either way.
+   */
+  async sync(): Promise<SyncOutcome> {
+    const functionId = this.functionId();
+    if (this.saving() || !this.loaded()) return 'unchanged';
+    let env: Record<string, string>;
+    try {
+      env = await firstValueFrom(this.functionsService.getEnv(functionId));
+    } catch {
+      return 'unchanged';
+    }
+    if (this.functionId() !== functionId || this.saving() || !this.loaded()) return 'unchanged';
+
+    const fresh = pairsOf(env);
+    if (canonical(fresh) === canonical(this.savedPairs())) return 'unchanged';
+    if (!this.isDirty()) {
+      this.pairs.set(fresh);
+      this.savedSnapshot.set(snapshot(fresh));
+      return 'applied';
+    }
+    if (canonical(fresh) === canonical(this.pairs())) {
+      this.savedSnapshot.set(snapshot(this.pairs()));
+      return 'unchanged';
+    }
+    this.savedSnapshot.set(snapshot(fresh));
+    return 'conflict';
+  }
+
+  /** What isDirty compares against, as pairs. */
+  private savedPairs(): Pair[] {
+    const saved = this.savedSnapshot();
+    return saved ? (JSON.parse(saved) as Pair[]) : [];
+  }
+
   private async load(functionId: string): Promise<void> {
     this.loaded.set(false);
     this.error.set('');
@@ -162,7 +209,7 @@ export class EnvEditorComponent {
       const env = await firstValueFrom(this.functionsService.getEnv(functionId));
       // A slow answer must not land on the function the user switched to.
       if (this.functionId() !== functionId) return;
-      const pairs = Object.entries(env).map(([key, value]) => ({ key, value }));
+      const pairs = pairsOf(env);
       this.pairs.set(pairs);
       this.savedSnapshot.set(snapshot(pairs));
       this.loaded.set(true);
@@ -228,4 +275,23 @@ export class EnvEditorComponent {
 /** Order counts as content here: reordering rows reads as a change, which is harmless. */
 function snapshot(pairs: Pair[]): string {
   return JSON.stringify(pairs);
+}
+
+function pairsOf(env: Record<string, string>): Pair[] {
+  return Object.entries(env).map(([key, value]) => ({ key, value }));
+}
+
+/**
+ * The set of variables as the server stores it once saved: keys trimmed, blank
+ * rows dropped, order out of it. The server hands them back sorted whatever
+ * order they were typed in, so comparing snapshots would take the echo of a
+ * save for a change made elsewhere.
+ */
+function canonical(pairs: Pair[]): string {
+  return JSON.stringify(
+    pairs
+      .map((p) => [p.key.trim(), p.value] as const)
+      .filter(([key]) => key)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
 }

@@ -11,6 +11,11 @@
  * drop unsaved input and break the isDirty() the switch confirmation
  * aggregates. The lever, the day it is worth pulling, is to extract the <nav>
  * into a presentational tab-bar component; the panels stay here.
+ *
+ * Following writes made elsewhere adds to it for the same reason: the change
+ * has to reach the buffers and the panels, which only the orchestrator holds.
+ * What could leave did — the merge rules (remote-change.ts) and the banner
+ * (remote-change-banner.component.ts).
  */
 import {
   ChangeDetectionStrategy,
@@ -54,6 +59,15 @@ import { publicPageUrl } from '@/editor/route-trigger.component';
 import { DEMO_MODE_HINT, InstanceService } from '@/instance/instance.service';
 import { LogViewerComponent } from '@/editor/log-viewer.component';
 import type { FaasboxFunction } from '@/models/faasbox-function.model';
+import {
+  type BufferFields,
+  bufferFieldsOf,
+  CONFLICT_PARTS,
+  type ConflictPart,
+  mergeBuffers,
+  type RemoteChange,
+} from '@/editor/remote-change';
+import { RemoteChangeBannerComponent } from '@/editor/remote-change-banner.component';
 import { RunnerComponent } from '@/editor/runner.component';
 import { badgesOf, SidebarComponent, type FunctionBadges } from '@/editor/sidebar.component';
 import { ThemeToggleComponent } from '@/theme/theme-toggle.component';
@@ -75,6 +89,7 @@ import { ZardInputDirective } from '@shared/components/input';
     FilesTabComponent,
     InvokeHintComponent,
     LogViewerComponent,
+    RemoteChangeBannerComponent,
     RunnerComponent,
     SidebarComponent,
     AccountComponent,
@@ -202,6 +217,17 @@ import { ZardInputDirective } from '@shared/components/input';
             <!-- How to call this function from outside. It names the saved
                  name, which is the one /invoke and /f/ answer to right now. -->
             <app-invoke-hint [name]="fn.name" [publicUrl]="publicUrl()" />
+
+            <!-- Written elsewhere over what is unsaved here. Above the other
+                 banners: it is the one that asks for a decision. Outside the
+                 tab panels, like them, so it shows whichever tab is open. -->
+            @if (shownConflicts().length) {
+              <app-remote-change-banner
+                [parts]="shownConflicts()"
+                (reload)="onBannerReload()"
+                (keep)="remoteConflicts.set(NO_CONFLICT)"
+              />
+            }
 
             <!-- Renaming is allowed and this does not stand in its way: it says
                  what it costs, and clears itself as soon as the field is back
@@ -362,9 +388,12 @@ import { ZardInputDirective } from '@shared/components/input';
           } @else {
             <!-- Below md the list is in the closed drawer, so the invitation
                  comes with the way to it. -->
-            <div
-              class="flex flex-1 items-center justify-center max-md:flex-col max-md:gap-3 max-md:p-4"
-            >
+            <div class="flex flex-1 flex-col items-center justify-center gap-3 max-md:p-4">
+              @if (deletedNotice()) {
+                <p class="text-sm font-medium max-md:text-center">
+                  The function you had open has been deleted.
+                </p>
+              }
               <p class="text-muted-foreground max-md:text-center">
                 Select or create a function to start editing.
               </p>
@@ -514,6 +543,37 @@ export class EditorComponent implements OnInit {
   private lastSyncedId: string | null = null;
 
   /**
+   * What the buffers were last filled from, or last saved as: the base of the
+   * three-way merge a remote change goes through. Kept apart from the store
+   * record because that record also moves under the Environment tab's own save,
+   * whose response carries whatever the server holds — a base moved without the
+   * buffers would take a remote change for something typed here.
+   */
+  private bufferBase: BufferFields | null = null;
+
+  /**
+   * What a save of the editor has sent and not yet heard back about, with the
+   * function it was sent for. It never becomes the base by itself: it only
+   * lets the merge recognise that save's echo (cf. mergeBuffers).
+   */
+  private inFlight: { id: string; fields: BufferFields } | null = null;
+
+  protected readonly NO_CONFLICT: ReadonlySet<ConflictPart> = new Set();
+  /** The parts a remote change collided with, until the banner is answered. */
+  protected readonly remoteConflicts = signal<ReadonlySet<ConflictPart>>(this.NO_CONFLICT);
+  /**
+   * The parts the banner names: those still holding unsaved input. Saving a
+   * part, or typing it back, settles its collision.
+   */
+  protected readonly shownConflicts = computed(() => {
+    const raised = this.remoteConflicts();
+    return CONFLICT_PARTS.filter((part) => raised.has(part) && this.partDirty(part));
+  });
+
+  /** The open function vanished from a re-read: the empty state says why it is there. */
+  protected readonly deletedNotice = signal(false);
+
+  /**
    * Isolated from isDirty because this one has no visible effect: dependencies
    * are only installed when the function is saved, so an edited package.json
    * that was never saved installs nothing at all.
@@ -574,12 +634,22 @@ export class EditorComponent implements OnInit {
   );
 
   constructor() {
+    // A settled collision is forgotten, not merely hidden: typing in that part
+    // again must not bring back a banner about a change already dealt with.
+    effect(() => {
+      const shown = this.shownConflicts();
+      if (shown.length < untracked(this.remoteConflicts).size) {
+        this.remoteConflicts.set(new Set(shown));
+      }
+    });
+
     effect(() => {
       const fn = this.store.selectedFunction();
       // Only on a change of selection. The store record is also patched by every
       // save - including the Environment tab's own - and re-filling the buffers
       // then would discard whatever was typed during the round trip.
-      // An explicit reload is the one other time they are refilled: onRefresh.
+      // They are refilled otherwise by an explicit reload (reloadOpenFunction),
+      // and merged field by field by a remote change (onRemoteChange).
       if (fn?.id === this.lastSyncedId) return;
       this.lastSyncedId = fn?.id ?? null;
       this.fillBuffers(fn);
@@ -618,13 +688,15 @@ export class EditorComponent implements OnInit {
     void this.instance.loadVersion();
 
     // The install runs in the background for up to a minute after the save
-    // answered, so the save response alone would show one frozen value. The
-    // server pushes instead — nothing here polls.
-    this.destroyRef.onDestroy(this.store.startDepsStateSync());
+    // answered, so the save response alone would show one frozen value; and a
+    // function is also written by agents, the management API and other tabs.
+    // The server pushes both — nothing here polls.
+    this.destroyRef.onDestroy(this.store.startLiveSync((change) => this.onRemoteChange(change)));
   }
 
   /** Puts the record's fields in the buffers, discarding whatever was typed there. */
   private fillBuffers(fn: FaasboxFunction | null): void {
+    this.bufferBase = fn ? bufferFieldsOf(fn) : null;
     this.localName.set(fn?.name ?? '');
     this.localScript.set(fn?.script ?? '');
     this.localPackageJson.set(fn?.packageJson ?? '');
@@ -656,6 +728,11 @@ export class EditorComponent implements OnInit {
       return;
     }
 
+    if (id !== this.appliedId()) {
+      // A banner and a notice speak of the function they were raised on.
+      this.remoteConflicts.set(this.NO_CONFLICT);
+      if (id) this.deletedNotice.set(false);
+    }
     this.appliedId.set(id);
     this.store.selectFunction(id);
 
@@ -759,11 +836,141 @@ export class EditorComponent implements OnInit {
     const fn = this.store.selectedFunction();
     // Gone since: the unknown-id effect is already taking the editor back to /editor.
     if (!fn) return;
+    this.reloadOpenFunction(fn);
+  }
+
+  /**
+   * The open function and every one of its tabs, as the server holds them,
+   * discarding whatever was typed: the sidebar's reload once confirmed, and the
+   * banner's, whose click is the consent.
+   */
+  private reloadOpenFunction(fn: FaasboxFunction): void {
     this.fillBuffers(fn);
     this.envEditor()?.reload();
     this.triggersEditor()?.reload();
     this.filesTab()?.reload();
     this.logViewer()?.reload();
+    this.remoteConflicts.set(this.NO_CONFLICT);
+  }
+
+  protected onBannerReload(): void {
+    const fn = this.store.selectedFunction();
+    if (fn) this.reloadOpenFunction(fn);
+  }
+
+  /**
+   * What another writer did — an agent over MCP, the management API, the
+   * PocketBase admin, another tab, or this one's own saves coming back — once
+   * the store has gathered a burst of events into one change. The store hands
+   * changes over one at a time, waiting for this to finish.
+   *
+   * The list is re-read first. The function open when the change came in, gone
+   * since, brings the deleted notice. Otherwise the function open *now* is the
+   * one dealt with — not the one open before the round trip: a function opened
+   * meanwhile filled its buffers from the record the re-read has just replaced,
+   * and only the merge brings them level. Its buffers merge field by field and
+   * its two self-saving tabs re-read theirs. Nothing typed is ever overwritten —
+   * a collision goes to the banner. Nothing navigates either: the function and
+   * the tab stay open, which is the point of the whole exercise.
+   */
+  private async onRemoteChange(change: RemoteChange): Promise<void> {
+    const openId = this.store.selectedId();
+    const wasOpen = !!this.store.selectedFunction();
+    if (!(await this.store.syncFunctions(change))) return;
+
+    // Decided here, before anything else is awaited: the unknown-id effect is
+    // already taking the editor back to /editor, and once there the selection
+    // is empty. So the open function counts as deleted when it has left the
+    // list and the selection is still it or already nothing — not when another
+    // function was opened in the meantime.
+    const selected = this.store.selectedId();
+    if (
+      openId &&
+      wasOpen &&
+      (selected === openId || selected === null) &&
+      !this.store.functions().some((f) => f.id === openId)
+    ) {
+      this.deletedNotice.set(true);
+    }
+
+    if (change.everything || change.triggerFunctionIds.size > 0) {
+      await this.loadTriggerFunctions().catch((e) =>
+        console.warn('faasbox: could not re-read the trigger markers', e),
+      );
+    }
+
+    const fn = this.store.selectedFunction();
+    if (!fn) return;
+    const raised: ConflictPart[] = [];
+    if (change.everything || change.functionIds.has(fn.id)) {
+      raised.push(...this.mergeOpenBuffers(fn));
+      if ((await this.envEditor()?.sync()) === 'conflict') raised.push('Environment');
+    }
+    if (change.everything || change.triggerFunctionIds.has(fn.id)) {
+      if ((await this.triggersEditor()?.sync()) === 'conflict') raised.push('Triggers');
+    }
+    // Added to what stands rather than written over it: the banner may have
+    // been answered while the tabs were reading.
+    if (raised.length && this.store.selectedId() === fn.id) {
+      this.remoteConflicts.update((current) => new Set([...current, ...raised]));
+    }
+  }
+
+  /**
+   * Takes into the buffers what was written elsewhere where nothing was typed,
+   * and returns the parts where both moved apart. The base moves to what the
+   * server now holds in every case, so the same remote value never collides
+   * twice and a Save after a collision writes the screen over it.
+   */
+  private mergeOpenBuffers(fn: FaasboxFunction): ConflictPart[] {
+    const remote = bufferFieldsOf(fn);
+    const inFlight = this.inFlight?.id === fn.id ? this.inFlight.fields : null;
+    const { merged, conflicts } = mergeBuffers(
+      this.bufferBase ?? remote,
+      this.localBuffers(),
+      remote,
+      inFlight,
+    );
+    this.localName.set(merged.name);
+    this.localScript.set(merged.script);
+    this.localPackageJson.set(merged.packageJson);
+    this.localSampleBody.set(merged.sampleBody);
+    // Rebuilt only when it moved: a fresh array would redraw the rows being typed in.
+    if (merged.sampleHeaders !== serializeHeaders(this.localSampleHeaders())) {
+      this.localSampleHeaders.set(readSampleHeaders(merged.sampleHeaders));
+    }
+    this.bufferBase = remote;
+    return conflicts;
+  }
+
+  /** What is on screen, in the form the record stores it. */
+  private localBuffers(): BufferFields {
+    return {
+      name: this.localName(),
+      script: this.localScript(),
+      packageJson: this.localPackageJson(),
+      sampleBody: this.localSampleBody(),
+      sampleHeaders: serializeHeaders(this.localSampleHeaders()),
+    };
+  }
+
+  /** Whether a part the banner may name still holds unsaved input. */
+  private partDirty(part: ConflictPart): boolean {
+    const fn = this.store.selectedFunction();
+    switch (part) {
+      case 'Name':
+        return this.nameDirty();
+      case 'Script':
+        return !!fn && this.localScript() !== fn.script;
+      case 'package.json':
+        return this.packageJsonDirty();
+      case 'Runner sample':
+        return this.sampleDirty();
+      case 'Environment':
+        return this.envEditor()?.isDirty() ?? false;
+      case 'Triggers':
+        return this.triggersEditor()?.isDirty() ?? false;
+    }
   }
 
   protected async loadTriggerFunctions(): Promise<void> {
@@ -787,26 +994,33 @@ export class EditorComponent implements OnInit {
     const fn = this.store.selectedFunction();
     if (!fn) return false;
 
-    const data: Record<string, unknown> = {
-      name: this.localName(),
-      script: this.localScript(),
-      packageJson: this.localPackageJson(),
-      sampleBody: this.localSampleBody(),
-      sampleHeaders: serializeHeaders(this.localSampleHeaders()),
-    };
+    const sent = this.localBuffers();
+    // Its echo may be re-read before this response is back: the merge has to
+    // know it for what it is, so that what is typed meanwhile stays typing.
+    // The base does not move until the answer says this version is the one
+    // the server holds.
+    const inFlight = { id: fn.id, fields: sent };
+    this.inFlight = inFlight;
 
     try {
       // The store holds the saved record, so the unsaved markers clear as soon
       // as it is patched - including the package.json banner. plainEnv is left
       // out entirely: omitting it is what tells the server to keep the secrets
       // it holds, and the Environment tab writes them on its own.
-      await this.store.updateFunction(fn.id, data as any);
+      const updated = await this.store.updateFunction(fn.id, sent);
+      // Only if the store kept this version: a write made elsewhere after it
+      // may already have been re-read and merged, and its base stands.
+      if (this.store.selectedFunction()?.updated === updated.updated) {
+        this.bufferBase = bufferFieldsOf(updated);
+      }
       return true;
     } catch (e) {
       // The reason lives in the response body: a name outside the naming rule
       // is refused there, and the message names both the name and the rule.
       alert(`Failed to save: ${errorText(e)}`);
       return false;
+    } finally {
+      if (this.inFlight === inFlight) this.inFlight = null;
     }
   }
 

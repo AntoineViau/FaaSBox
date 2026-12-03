@@ -11,8 +11,45 @@ import { RealtimeService } from '@/editor/realtime.service';
 
 const BASE_URL = '/api/collections/faasbox_functions/records';
 
+/**
+ * The fields the editor consumes, spelled out once for the list and for the
+ * single record re-read after a change: what one of them returns, the other
+ * must too, or a re-read record would lose a field the list had.
+ */
+const FUNCTION_FIELDS =
+  'id,name,script,packageJson,sampleBody,sampleHeaders,depsStatus,depsError,created,updated';
+
 /** Server-side subscription name carrying dependency installation states. */
 const DEPS_TOPIC = 'faasbox_deps';
+
+/**
+ * A subscription to every record of a collection, cut down to the fields
+ * named. PocketBase reads the options off the subscription name and sends each
+ * event under that very name, options included, so the listener registered on
+ * the same string receives it.
+ *
+ * The events are signals, never data: they say which record moved, and the
+ * editor re-reads it. Asking for ids only keeps the lockfile and the encrypted
+ * secrets off the wire, for the reason list() enumerates its fields.
+ */
+function recordsTopic(collection: string, fields: string): string {
+  return `${collection}/*?options=${encodeURIComponent(JSON.stringify({ query: { fields } }))}`;
+}
+
+const FUNCTIONS_TOPIC = recordsTopic('faasbox_functions', 'id');
+/** The relation is what the editor needs: which function's triggers moved. */
+const TRIGGERS_TOPIC = recordsTopic('faasbox_triggers', 'id,function');
+
+/** What the change feed hands over, one callback per kind of event. */
+export interface FunctionChangeHandlers {
+  onDepsState: (state: DepsStateMessage) => void;
+  /** A function record was created, updated or deleted. */
+  onFunctionChanged: (functionId: string) => void;
+  /** A trigger of this function was created, updated or deleted. */
+  onTriggerChanged: (functionId: string) => void;
+  /** The stream came back: whatever was emitted meanwhile is lost. */
+  onReconnect: () => void;
+}
 
 /**
  * The sample call, as the two write paths take it. Optional on both: nothing
@@ -30,7 +67,8 @@ export class FunctionsService {
    * Every function, with the fields the editor consumes spelled out. The store
    * calls this on load *and* on every realtime reconnection, so pulling the whole
    * collection would ship each function's lockfile down the wire on every resumed
-   * connection — a payload nobody looks at. Spelling out what we want also drops
+   * connection — a payload nobody looks at. get() asks for the same fields, and
+   * runs after every change to a function, the editor's own saves included. Spelling out what we want also drops
    * `env` and `plainEnv`: the Environment tab reads the secrets through its own
    * route.
    *
@@ -55,8 +93,15 @@ export class FunctionsService {
     return this.http.get<FaasboxFunctionListResponse>(BASE_URL, {
       params: {
         perPage: '200',
-        fields: 'id,name,script,packageJson,sampleBody,sampleHeaders,depsStatus,depsError,created,updated',
+        fields: FUNCTION_FIELDS,
       },
+    });
+  }
+
+  /** One function, with the same fields as list(): what a change signal re-reads. */
+  get(id: string) {
+    return this.http.get<FaasboxFunction>(`${BASE_URL}/${id}`, {
+      params: { fields: FUNCTION_FIELDS },
     });
   }
 
@@ -102,19 +147,36 @@ export class FunctionsService {
   }
 
   /**
-   * Streams dependency installation states for every function. The install runs
-   * in the background for up to a minute after the save answered, so the save
-   * response alone would show one frozen value — this is what makes the display
-   * live without polling for it.
+   * Streams what changes on the functions: their dependency install states,
+   * and every write to a function or to one of its triggers, whoever made it —
+   * an agent over MCP, the management API, the PocketBase admin, another tab,
+   * or this one.
+   *
+   * **One connection for the three.** Every connect() opens its own stream, and
+   * over HTTP/1.1 a browser allows six connections per origin, all tabs
+   * together: a third stream per editor tab would saturate that from the second
+   * tab on. The triggers ride here rather than in TriggersService for the same
+   * reason — the topics of one stream have to be named in one place.
+   *
+   * The collection subscriptions are guarded by the collections' own rules,
+   * which are unset: only a superuser session receives anything.
    */
-  subscribeDepsState(
-    onState: (state: DepsStateMessage) => void,
-    onReconnect: () => void,
-  ): () => void {
+  subscribeChanges(handlers: FunctionChangeHandlers): () => void {
     return this.realtime.connect({
-      topics: [DEPS_TOPIC],
-      onMessage: (_topic, data) => onState(data as DepsStateMessage),
-      onReconnect,
+      topics: [DEPS_TOPIC, FUNCTIONS_TOPIC, TRIGGERS_TOPIC],
+      onMessage: (topic, data) => {
+        if (topic === DEPS_TOPIC) {
+          handlers.onDepsState(data as DepsStateMessage);
+          return;
+        }
+        // The action is not read: a re-read says whether the record still
+        // exists, and cannot be fooled by events arriving out of order.
+        const record = (data as { record?: { id?: string; function?: string } }).record;
+        if (topic === FUNCTIONS_TOPIC && record?.id) handlers.onFunctionChanged(record.id);
+        if (topic === TRIGGERS_TOPIC && record?.function)
+          handlers.onTriggerChanged(record.function);
+      },
+      onReconnect: handlers.onReconnect,
     });
   }
 }
