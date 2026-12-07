@@ -68,9 +68,10 @@ const llmsSummary = `> FaaSBox runs short TypeScript functions on Bun, called ov
 // llmsHTTPAPI is what MCP declares through its tool schemas and descriptions,
 // written for an agent with curl.
 //
-// Distilled from docs/09-api-reference.md, sections 1 to 4, and from
-// docs/13-ai-agents.md for the traps. Code samples are indented rather than
-// fenced: this is a Go raw string, and a backtick would close it.
+// Distilled from docs/09-api-reference.md, sections 1 to 4 and those on a
+// function's files, and from docs/13-ai-agents.md for the traps. Code samples
+// are indented rather than fenced: this is a Go raw string, and a backtick would
+// close it.
 const llmsHTTPAPI = `## Calling this instance
 
 Every path below is relative to the origin you fetched this file from. Send the
@@ -96,6 +97,10 @@ and survives a rename: use it once you have it.
     DELETE /api/faasbox/functions/{idOrName}  delete         204
     GET    /api/faasbox/functions/{idOrName}/logs?limit=N    the last runs, newest first
     POST   /invoke/{idOrName}                 run it now
+    GET    /api/faasbox/functions/{idOrName}/files?path=DIR           list a folder level
+    GET    /api/faasbox/functions/{idOrName}/files/content?path=FILE  read a text file
+    PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME  upload, raw body
+    DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME  delete a file
 
 GET /functions answers {"functions":[{"id","name","invoke"}],"count"}. A 401
 means the key is missing or wrong, a 403 that it lacks canManage, has expired,
@@ -161,10 +166,38 @@ GET /api/faasbox/functions/{idOrName}/logs answers the last runs, newest first:
 startup run did. Each entry carries "trigger", "status", "stdout", "stderr",
 "requestPayload", "exitCode" and "created".
 
+## Files in a function's folder
+
+A function's folder can hold files of your own — a CSV, a JSON file, a prepared
+SQLite database — that the function reads from import.meta.dir. Files are
+written at the root of the folder only:
+
+    curl -X PUT -H "X-API-Key: fbx_..." --data-binary @data.csv \
+      "/api/faasbox/functions/{idOrName}/files/content?path=data.csv"
+
+The body is the file itself, raw — not JSON, not multipart — up to 32 MB by
+default. 201 answers a creation, 200 a replacement. An existing name is a 409
+"exists" unless you add &overwrite=1: ask the user before replacing a file. A
+name is free — spaces, accents, a leading dot — as long as it is one file name
+(no "/"), at most 255 bytes. "index.ts", "package.json", "bun.lock",
+"node_modules" and names starting with ".faasbox-" are refused with
+"reserved name": the script and the dependencies are written through the
+function itself. DELETE answers 204, and there is no
+undo.
+
+The listing marks "writable": true on what you may replace or delete. Reading a
+file answers {"path","size","content"} for a text file up to 256 KB by default;
+a binary file is a 415 "binary" and a larger one a 413 "too large": add
+&download=1 to fetch the bytes.
+
+These files live on this instance's disk only. They are not in the database,
+nothing backs them up, and a host whose disk does not survive a redeployment
+loses them.
+
 ## What this key cannot do
 
 Create API keys, read a secret back, or reach anything but the functions it
-designates and their history.`
+designates, their history and their folders.`
 
 // httpWritesReplace is the sixth point of the contract over HTTP.
 //

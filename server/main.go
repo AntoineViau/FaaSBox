@@ -233,6 +233,24 @@ func main() {
 			// Reading the history needs that same right: a log carries the
 			// payload and the output of runs the key holder never triggered.
 			manage.GET("/{name}/logs", functionLogsHandler)
+			// The directory of a function on disk, read and written. Same right
+			// again: it holds the script in clear and what the function wrote,
+			// and a file put there can be code the function imports.
+			manage.GET("/{name}/files", func(re *core.RequestEvent) error {
+				return functionFilesHandler(re, functionsDir)
+			})
+			manage.GET("/{name}/files/content", func(re *core.RequestEvent) error {
+				return functionFileContentHandler(re, functionsDir)
+			})
+			// Unbound from PocketBase's body limit: the handler streams the
+			// body past the router's in-memory copy, and the upload operation
+			// applies FAASBOX_MAX_UPLOAD_SIZE itself.
+			manage.PUT("/{name}/files/content", func(re *core.RequestEvent) error {
+				return functionFileUploadHandler(re, functionsDir)
+			}).Unbind(apis.DefaultBodyLimitMiddlewareId)
+			manage.DELETE("/{name}/files/content", func(re *core.RequestEvent) error {
+				return functionFileDeleteHandler(re, functionsDir)
+			})
 
 			// The MCP server, behind the same two middlewares — writing a
 			// function through a tool is the same right as writing it through
@@ -274,16 +292,6 @@ func main() {
 			// Decrypted environment of a function (superuser only)
 			e.Router.GET("/api/faasbox/functions/{name}/env", func(re *core.RequestEvent) error {
 				return functionEnvHandler(re)
-			}).Bind(apis.RequireSuperuserAuth())
-
-			// One level of a function's directory on disk (superuser only)
-			e.Router.GET("/api/faasbox/functions/{name}/files", func(re *core.RequestEvent) error {
-				return functionFilesHandler(re, functionsDir)
-			}).Bind(apis.RequireSuperuserAuth())
-
-			// Content of one file in that directory (superuser only)
-			e.Router.GET("/api/faasbox/functions/{name}/files/content", func(re *core.RequestEvent) error {
-				return functionFileContentHandler(re, functionsDir)
 			}).Bind(apis.RequireSuperuserAuth())
 
 			// Which build answers (superuser only)

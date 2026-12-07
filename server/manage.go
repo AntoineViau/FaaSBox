@@ -147,6 +147,9 @@ type manageRefusal struct {
 	status  int
 	message string
 	fields  validation.Errors
+	// extra carries the keys a refusal publishes beside "error" — the size of a
+	// file too large to view, the limit an upload went past.
+	extra map[string]any
 }
 
 // classifyManageFailure says what a failed operation may publish, and returns
@@ -172,6 +175,13 @@ type manageRefusal struct {
 // required field answered 500 where the same refusal on the function answered
 // 400.
 func classifyManageFailure(err error) *manageRefusal {
+	// The directory of a function has its own vocabulary, written next to the
+	// operations that use it and consulted here, so it stays in this one
+	// enumeration rather than in a second one.
+	if refusal := classifyFileFailure(err); refusal != nil {
+		return refusal
+	}
+
 	switch {
 	case errors.Is(err, errInvalidFunctionName):
 		return &manageRefusal{status: http.StatusBadRequest, message: "Invalid function name"}
@@ -246,11 +256,13 @@ func answerManageFailure(e *core.RequestEvent, err error, fallback string) error
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": fallback})
 	}
 
-	if refusal.fields != nil {
-		return e.JSON(refusal.status, map[string]any{
-			"error":  refusal.message,
-			"fields": refusal.fields,
-		})
+	if refusal.fields != nil || refusal.extra != nil {
+		body := map[string]any{"error": refusal.message}
+		if refusal.fields != nil {
+			body["fields"] = refusal.fields
+		}
+		maps.Copy(body, refusal.extra)
+		return e.JSON(refusal.status, body)
 	}
 	return e.JSON(refusal.status, map[string]string{"error": refusal.message})
 }

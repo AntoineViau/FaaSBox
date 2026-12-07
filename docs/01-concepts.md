@@ -66,6 +66,8 @@ The file system holds what FaaSBox derives from it, so that Bun has something to
 -  **DB to Disk (startup)**: At startup, all functions are restored from the database to the `functions/` directory on disk.
 -  **DB to Disk (live)**: When you create, update, or delete a function via the UI, the changes are saved to the database and immediately synced to disk.
 
-Functions are executed from disk by the Bun runtime, but the database is always the authoritative copy. This means a container restart simply recreates the files from the database.
+Functions are executed from disk by the Bun runtime, but the database is always the authoritative copy of the code. This means a container restart simply recreates the code from the database.
+
+The rest of a function's folder is not in the database: what the function writes there, and the files you upload there for it to read. Those live on the disk only, and last as long as it does — see [Putting Files There](03-writing-functions.md#putting-files-there).
 
 That derived copy is not read-only, though: a function may write into its own folder, and what it writes is the one thing the database cannot give back. See [Writing to It Yourself](03-writing-functions.md#writing-to-it-yourself) for what that affords and what it costs.

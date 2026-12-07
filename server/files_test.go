@@ -3,11 +3,14 @@ package main
 import (
 	"errors"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
@@ -364,7 +367,7 @@ func TestFunctionFilesHandler(t *testing.T) {
 				registerFaaSRoutes(app, e, setupFilesFixture(t))
 			},
 			ExpectedStatus:     401,
-			ExpectedContent:    []string{`"data"`},
+			ExpectedContent:    []string{`Missing X-API-Key header`},
 			NotExpectedContent: []string{`"entries"`},
 		},
 	}
@@ -448,7 +451,8 @@ func TestFunctionFileContentHandler(t *testing.T) {
 			ExpectedContent: []string{strings.Repeat("a", 512)},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				got := res.Header.Get("Content-Disposition")
-				if !strings.HasPrefix(got, "attachment;") || !strings.Contains(got, `"big.txt"`) {
+				disposition, params, err := mime.ParseMediaType(got)
+				if err != nil || disposition != "attachment" || params["filename"] != "big.txt" {
 					t.Errorf("Content-Disposition = %q, want an attachment named big.txt", got)
 				}
 			},
@@ -540,12 +544,45 @@ func TestFunctionFileContentHandler(t *testing.T) {
 				registerFaaSRoutes(app, e, setupFilesFixture(t))
 			},
 			ExpectedStatus:     401,
-			ExpectedContent:    []string{`"data"`},
+			ExpectedContent:    []string{`Missing X-API-Key header`},
 			NotExpectedContent: []string{`console.log`},
 		},
 	}
 
 	for _, scenario := range scenarios {
 		scenario.Test(t)
+	}
+}
+
+// TestReadingAFifoDoesNotHang covers a folder the function writes into: a FIFO
+// left there would hold a plain open forever, and the request with it. Both the
+// inline view and the download refuse it at once.
+func TestReadingAFifoDoesNotHang(t *testing.T) {
+	w := newFilesWorld(t)
+	if err := syscall.Mkfifo(filepath.Join(w.dir, "pipe"), 0o644); err != nil {
+		t.Skipf("cannot create a FIFO here: %v", err)
+	}
+
+	done := make(chan error, 2)
+	go func() {
+		_, err := readFunctionFile(w.app, w.root, nil, "app", "pipe")
+		done <- err
+	}()
+	go func() {
+		file, _, err := openFunctionFile(w.app, w.root, nil, "app", "pipe")
+		if file != nil {
+			file.Close()
+		}
+		done <- err
+	}()
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, errNotARegularFile) {
+				t.Errorf("err = %v, want %v", err, errNotARegularFile)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("reading a FIFO hung")
+		}
 	}
 }

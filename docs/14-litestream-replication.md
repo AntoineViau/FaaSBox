@@ -9,13 +9,17 @@ mirrors that file continuously to any S3-compatible storage, and puts it back
 before anything reads it on the next boot. Together with the fact that the
 server rebuilds `functions/` from the database, that is what makes the container
 disposable: the database comes back from S3, and your functions come back from
-the database. One thing does not: what a function wrote in its own folder, a
-[local database](03-writing-functions.md#writing-to-it-yourself) included.
-Nothing replicates it, and a fresh disk starts it empty.
+the database. One thing does not: the rest of each function's folder — what a
+function wrote there, a [local database](03-writing-functions.md#writing-to-it-yourself)
+included, and the files you [uploaded](03-writing-functions.md#putting-files-there).
+Nothing replicates them, and a fresh disk starts them empty.
 
-**It is entirely optional**, and off unless you ask for it. Leave the variables
-unset and FaaSBox starts normally, from the local file alone — which is the
-right setup whenever your host gives you a volume that persists. See
+**It is entirely optional**, and off unless you ask for it: a convenience the
+image offers, not a part of FaaSBox. FaaSBox does not manage your
+infrastructure — keeping the disk, backing it up and sizing it are the host's
+job. Leave the variables unset and FaaSBox starts normally, from the local file
+alone — which is the right setup whenever your host gives you a volume that
+persists, for the database and for the functions' folders. See
 [10 - Deployment](10-deployment.md#persistence) for that case, which is the one
 this documentation recommends.
 

@@ -3,7 +3,8 @@
  *
  * `size` is carried by files and `entries` by directories, so each is optional:
  * the server leaves out the one that means nothing for that kind of entry.
- * `entries` counts one level, never a walk.
+ * `entries` counts one level, never a walk. `writable` marks, at the root only,
+ * what an upload may replace and what may be deleted.
  */
 export interface FunctionFileEntry {
   name: string;
@@ -11,6 +12,7 @@ export interface FunctionFileEntry {
   size?: number;
   entries?: number;
   modified: string;
+  writable?: boolean;
 }
 
 /** One level of a function directory. `path` is relative to the function root. */
@@ -26,13 +28,22 @@ export interface FunctionFileContent {
   content: string;
 }
 
+/** What an upload answers with. `replaced` tells a replacement from a creation. */
+export interface FunctionFileWritten {
+  path: string;
+  size: number;
+  modified: string;
+  replaced: boolean;
+}
+
 /**
- * Why a file was not rendered inline. The server answers `binary` on a NUL byte
- * in the first kilobytes, and `too large` with the size past the view cap. The
- * download is offered in both cases — the cap is on what is displayed, not on
- * what can be fetched.
+ * Why the server refused. Reading answers `binary` on a NUL byte in the first
+ * kilobytes, and `too large` with the size past the view cap — the download is
+ * offered in both cases. Writing answers a short code (`exists`, `invalid name`,
+ * `reserved name`...) and `too large` with the `limit` an upload went past.
  */
 export interface FunctionFileRefusal {
-  error: 'binary' | 'too large' | string;
+  error: 'binary' | 'too large' | 'exists' | string;
   size?: number;
+  limit?: number;
 }

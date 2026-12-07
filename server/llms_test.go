@@ -77,7 +77,7 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 			for _, want := range []string{
 				// how to call
 				"X-API-Key", "canManage", "relative to the origin you fetched this file from",
-				// the seven routes
+				// the seven routes on a function
 				"GET    /functions",
 				"POST   /api/faasbox/functions",
 				"GET    /api/faasbox/functions/{idOrName}",
@@ -85,6 +85,12 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"DELETE /api/faasbox/functions/{idOrName}",
 				"GET    /api/faasbox/functions/{idOrName}/logs",
 				"POST   /invoke/{idOrName}",
+				// and the four on a function's folder
+				"GET    /api/faasbox/functions/{idOrName}/files?path=DIR",
+				"GET    /api/faasbox/functions/{idOrName}/files/content?path=FILE",
+				"PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME",
+				"DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME",
+				"--data-binary", "&overwrite=1", "reserved name", "nothing backs them up",
 				// the traps, said since nothing applies them in code here
 				"PUT the whole object back",
 				`"plainEnv" sent as an empty object deletes`,

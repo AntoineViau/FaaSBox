@@ -7,52 +7,45 @@ import {
   input,
   signal,
 } from '@angular/core';
-import type { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 import { FilesService } from '@/editor/files.service';
-import type {
-  FunctionFileEntry,
-  FunctionFileRefusal,
-} from '@/models/function-file.model';
+import { FilesToolbarComponent } from '@/editor/files-toolbar.component';
+import {
+  entryCount,
+  formatDate,
+  formatSize,
+  readServerMessage,
+  refusalMessage,
+  writeRefusalMessage,
+} from '@/editor/files-format';
+import { DEMO_MODE_HINT } from '@/instance/instance.service';
+import type { FunctionFileEntry } from '@/models/function-file.model';
 import { ZardButtonComponent } from '@shared/components/button';
 import { ZardIconComponent } from '@shared/components/icon';
 
 /**
  * Shows what a function's directory holds on disk — the files the editor writes
- * there, `bun.lock`, `node_modules`, and anything a run left behind. Read-only:
- * no rename, no delete, no upload. Editing the managed files stays where it is,
- * in the Script and package.json tabs.
- *
- * `node_modules` gets no special rendering. It is a directory row like any
- * other, carrying the entry count every directory row carries, and one click
- * walks into it.
+ * there, `bun.lock`, `node_modules`, anything a run left behind, the files the
+ * user uploaded through the bar above — and deletes what the server marks
+ * writable. The managed files are edited in their own tabs. `node_modules` is a
+ * directory row like any other, carrying its entry count; one click walks in.
  */
 @Component({
   selector: 'app-files-tab',
   standalone: true,
-  imports: [ZardButtonComponent, ZardIconComponent],
+  imports: [FilesToolbarComponent, ZardButtonComponent, ZardIconComponent],
   template: `
     <div class="flex h-full flex-col">
-      <!-- Where we are, and the one way back up. -->
-      <div class="flex items-center gap-2 border-b border-border px-3 py-1.5">
-        <button
-          z-button
-          zType="ghost"
-          zSize="sm"
-          [disabled]="isRoot()"
-          (click)="goUp()"
-          title="Parent directory"
-        >
-          <z-icon zType="arrow-up" class="h-3.5 w-3.5" />
-        </button>
-        <span class="flex-1 truncate font-mono text-xs text-muted-foreground">
-          {{ functionName() }}/{{ path() }}
-        </span>
-        <button z-button zType="ghost" zSize="sm" (click)="reload()" title="Refresh">
-          <z-icon zType="refresh-cw" class="h-3.5 w-3.5" />
-        </button>
-      </div>
+      <app-files-toolbar
+        [functionId]="functionId()"
+        [functionName]="functionName()"
+        [path]="path()"
+        [demoMode]="demoMode()"
+        (up)="goUp()"
+        (refresh)="reload()"
+        (uploaded)="onUploaded($event)"
+      />
 
       <!-- Side by side, or below md the listing above the reading pane. -->
       <div class="flex min-h-0 flex-1 max-md:flex-col">
@@ -97,6 +90,19 @@ import { ZardIconComponent } from '@shared/components/icon';
             <div class="flex items-center gap-2 border-b border-border px-3 py-1.5">
               <span class="flex-1 truncate font-mono text-xs">{{ selected() }}</span>
               <button z-button zType="outline" zSize="sm" (click)="download()">Download</button>
+              @if (selectedWritable()) {
+                <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
+                  <button
+                    z-button
+                    zType="outline"
+                    zSize="sm"
+                    [disabled]="demoMode() || deleting()"
+                    (click)="remove()"
+                  >
+                    Delete
+                  </button>
+                </span>
+              }
             </div>
             @if (fileLoading()) {
               <div class="flex items-center justify-center py-4">
@@ -105,10 +111,7 @@ import { ZardIconComponent } from '@shared/components/icon';
             } @else if (notice()) {
               <p class="p-3 text-xs text-muted-foreground">{{ notice() }}</p>
             } @else {
-              <pre
-                class="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs"
-                >{{ content() }}</pre
-              >
+              <pre class="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs">{{ content() }}</pre>
             }
           }
         </div>
@@ -130,6 +133,8 @@ export class FilesTabComponent {
   readonly functionId = input.required<string>();
   /** Shown in the breadcrumb, never sent: the header must read like the sidebar. */
   readonly functionName = input.required<string>();
+  /** A showcase: writes are refused, and must not even be sent. */
+  readonly demoMode = input(false);
 
   /** Current directory, relative to the function root. Empty means the root. */
   protected readonly path = signal('');
@@ -141,10 +146,20 @@ export class FilesTabComponent {
   protected readonly selected = signal('');
   protected readonly content = signal('');
   protected readonly fileLoading = signal(false);
-  /** Why the file is not on screen: binary, too large, or unreadable. */
+  /** Why the file is not on screen, or why it could not be deleted. */
   protected readonly notice = signal('');
+  protected readonly deleting = signal(false);
 
-  protected readonly isRoot = computed(() => this.path() === '');
+  /** The server marks what may be deleted; the tab only reads the flag. */
+  protected readonly selectedWritable = computed(
+    () =>
+      this.path() === '' && this.entries().some((e) => e.name === this.selected() && e.writable),
+  );
+
+  protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;
+  protected readonly entryCount = entryCount;
+  protected readonly formatSize = formatSize;
+  protected readonly formatDate = formatDate;
 
   constructor() {
     // Only depends on the function: navigating writes the signals below and
@@ -186,6 +201,32 @@ export class FilesTabComponent {
   /** Joins a name onto the current directory. Public to the template only. */
   protected join(name: string): string {
     return this.path() ? `${this.path()}/${name}` : name;
+  }
+
+  /** A file landed at the root: show it in the listing, and open it. */
+  protected async onUploaded(name: string): Promise<void> {
+    await this.loadLevel(this.functionId(), '');
+    void this.openFile(name);
+  }
+
+  protected async remove(): Promise<void> {
+    const name = this.selected();
+    if (!name || this.demoMode() || !this.selectedWritable()) return;
+    if (!confirm(`Delete ${name}? This cannot be undone.`)) return;
+    const functionId = this.functionId();
+    this.deleting.set(true);
+    try {
+      await firstValueFrom(this.filesService.remove(functionId, name));
+      if (this.functionId() !== functionId) return;
+      this.clearPane();
+      await this.loadLevel(functionId, '');
+    } catch (e) {
+      if (this.selected() === name) {
+        this.notice.set(writeRefusalMessage(e, name, 'delete'));
+      }
+    } finally {
+      this.deleting.set(false);
+    }
   }
 
   private enter(path: string): void {
@@ -239,7 +280,7 @@ export class FilesTabComponent {
     if (!path) return;
     try {
       const blob = await firstValueFrom(this.filesService.download(this.functionId(), path));
-      // The route is superuser-only, so the file is fetched with the session
+      // The route needs the session, so the file is fetched with the session
       // token and handed to the browser from memory; a plain link would go out
       // unauthenticated and come back a 401.
       const url = URL.createObjectURL(blob);
@@ -253,44 +294,4 @@ export class FilesTabComponent {
       this.notice.set(readServerMessage(e, 'Download failed.'));
     }
   }
-
-  protected entryCount(entry: FunctionFileEntry): string {
-    if (entry.entries === undefined) return '';
-    return entry.entries === 1 ? '1 entry' : `${entry.entries} entries`;
-  }
-
-  protected formatSize(size?: number): string {
-    if (size === undefined) return '';
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-  }
-
-  protected formatDate(modified: string): string {
-    const date = new Date(modified);
-    if (isNaN(date.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  }
-}
-
-/**
- * What the server refused to render, in its own words. The reason lives in the
- * response body — the status text only repeats the code.
- */
-function refusalMessage(e: unknown): string {
-  const body = (e as HttpErrorResponse)?.error as FunctionFileRefusal | null;
-  if (body?.error === 'binary') {
-    return 'This file is binary. Download it to inspect it.';
-  }
-  if (body?.error === 'too large') {
-    const size = body.size === undefined ? '' : ` (${body.size} bytes)`;
-    return `This file is too large to display${size}. Download it instead.`;
-  }
-  return readServerMessage(e, 'Could not read this file.');
-}
-
-function readServerMessage(e: unknown, fallback: string): string {
-  const body = (e as HttpErrorResponse)?.error as { error?: string } | null;
-  return typeof body?.error === 'string' ? body.error : fallback;
 }

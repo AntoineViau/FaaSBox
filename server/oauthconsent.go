@@ -36,6 +36,7 @@ var oauthGrantedPowers = []string{
 	"Create, rewrite and delete any function — which is code this server then executes",
 	"Run any function, with that function's secrets in its environment",
 	"Read the execution history of any function, including payloads and output of runs it did not trigger",
+	"Read, upload, replace and delete the files kept in any function's folder on the server's disk",
 }
 
 // consentRequest is what the page renders.

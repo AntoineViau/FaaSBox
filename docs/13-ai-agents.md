@@ -130,7 +130,7 @@ A key and a token presented together is not an error: the key is what the reques
 
 ## Without MCP: a Key and `/llms.txt`
 
-An agent with no MCP client — or one you would rather not configure — can work the same functions over the plain [management API](09-api-reference.md#3-manage-functions). What it lacks is the contract, and the instance serves it: `GET /llms.txt` is a guide written for an agent, public, carrying the contract for writing a function — the same text an MCP session receives when it connects —, the routes with their bodies and their traps, and where this instance serves its public pages. Its name follows the [llms.txt](https://llmstxt.org) proposal, a convention for a Markdown file an agent knows to read.
+An agent with no MCP client — or one you would rather not configure — can work the same functions over the plain [management API](09-api-reference.md#3-manage-functions). What it lacks is the contract, and the instance serves it: `GET /llms.txt` is a guide written for an agent, public, carrying the contract for writing a function — the same text an MCP session receives when it connects —, the routes with their bodies and their traps, the routes on a function's files, and where this instance serves its public pages. Its name follows the [llms.txt](https://llmstxt.org) proposal, a convention for a Markdown file an agent knows to read.
 
 Nothing goes in a configuration file. The *Use a key without MCP* panel of the **AI Agent** page hands you a prompt with this instance's address in it:
 
@@ -160,7 +160,7 @@ Revoking an agent does not touch your API keys, and revoking a key does not touc
 
 ## What the Agent Gets
 
-Seven tools, one per verb the API already publishes:
+Eleven tools, one per verb the API already publishes — seven on functions, four on their folders:
 
 | Tool | What it does |
 |---|---|
@@ -171,8 +171,14 @@ Seven tools, one per verb the API already publishes:
 | `delete_function` | Deletes one, its triggers and its history. |
 | `invoke_function` | Runs one now and returns the result, `stderr` and the duration. |
 | `get_function_logs` | Reads the last runs — the only way to see what a cron or startup trigger did. |
+| `list_function_files` | Lists a function's folder on disk, marking what may be replaced or deleted. |
+| `read_function_file` | Reads a text file of that folder. |
+| `write_function_file` | Puts a file at the root of that folder — text, or base64 for anything else. |
+| `delete_function_file` | Deletes a file at the root of that folder. |
 
 Every tool goes through the same code path as its HTTP route, so what an agent may do is exactly what the key may do, refusals included.
+
+The four file tools let an agent hand a function what it needs to read — a CSV, a prepared database — exactly as the editor's [Files tab](03-writing-functions.md#putting-files-there) does, under the same rules: the root of the folder only, the managed names refused, and a file that lives on the instance's disk and nowhere else. Two differences come from the agent itself. A binary file is not sent back to it: the refusal points it at writing a function that opens the file and returns JSON, or at the download endpoint with a key. And a file it writes travels inside the message, as base64 when it is not text, so it stops around 24 MB; a larger one goes through the upload endpoint.
 
 On top of that, the session receives **instructions** at connect time: the execution contract (the [call envelope](03-writing-functions.md#the-input-envelope) on `stdin`, JSON result on `stdout`, diagnostics on `stderr`), the naming rule, the size caps, the fact that dependencies install in the background, the three kinds of trigger — a cron expression, a startup delay, or a public route — and what a write replaces. They close on where this instance serves its public pages, so an agent that publishes a function can give you its address — or on the fact that it serves none, so it does not hand out one that answers `404`. They also open on the thing an agent gets wrong on its own: a separate subprocess per invocation is not a stateless one, because every function has [a folder of its own on disk](03-writing-functions.md#writing-to-it-yourself) that `bun:sqlite` turns into a local database — with the three limits that come with it, which the instructions state too. You do not have to paste any of it into your agent.
 
@@ -199,7 +205,7 @@ The MCP server is exactly as wide as a `canManage` key with an open scope, no wi
 
 - **It cannot create API keys.** `POST /api/faasbox/keys` stays superuser-only, so an agent cannot forge itself a better key.
 - **It cannot read your secrets back.** It writes environment variables, it never reads them — that endpoint stays superuser-only too.
-- **It cannot reach the PocketBase admin, your collections, or anything outside `faasbox_functions` and the history of those functions.**
+- **It cannot reach the PocketBase admin, your collections, or anything outside `faasbox_functions`, the history of those functions and their folders on disk.**
 
 ## Troubleshooting
 

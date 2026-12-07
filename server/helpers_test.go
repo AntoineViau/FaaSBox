@@ -363,6 +363,18 @@ func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir 
 	manage.PUT("/{name}", replaceFunctionHandler)
 	manage.DELETE("/{name}", deleteFunctionHandler)
 	manage.GET("/{name}/logs", functionLogsHandler)
+	manage.GET("/{name}/files", func(re *core.RequestEvent) error {
+		return functionFilesHandler(re, functionsDir)
+	})
+	manage.GET("/{name}/files/content", func(re *core.RequestEvent) error {
+		return functionFileContentHandler(re, functionsDir)
+	})
+	manage.PUT("/{name}/files/content", func(re *core.RequestEvent) error {
+		return functionFileUploadHandler(re, functionsDir)
+	}).Unbind(apis.DefaultBodyLimitMiddlewareId)
+	manage.DELETE("/{name}/files/content", func(re *core.RequestEvent) error {
+		return functionFileDeleteHandler(re, functionsDir)
+	})
 
 	// The MCP server, mounted exactly as main.go mounts it — the middleware
 	// chain is what the endpoint's refusals are made of.
@@ -382,14 +394,6 @@ func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir 
 	// Decrypted environment of a function (superuser only)
 	e.Router.GET("/api/faasbox/functions/{name}/env", func(re *core.RequestEvent) error {
 		return functionEnvHandler(re)
-	}).Bind(apis.RequireSuperuserAuth())
-
-	// Function directory browsing (superuser only)
-	e.Router.GET("/api/faasbox/functions/{name}/files", func(re *core.RequestEvent) error {
-		return functionFilesHandler(re, functionsDir)
-	}).Bind(apis.RequireSuperuserAuth())
-	e.Router.GET("/api/faasbox/functions/{name}/files/content", func(re *core.RequestEvent) error {
-		return functionFileContentHandler(re, functionsDir)
 	}).Bind(apis.RequireSuperuserAuth())
 
 	// Which build answers (superuser only)

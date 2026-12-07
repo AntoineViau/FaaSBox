@@ -28,9 +28,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // side can know better. Keying on it left the user in a working-looking
       // editor that answered 403 to everything and never sent them back.
       //
-      // No 403 reaches this app on a live session: every route the SPA calls is
-      // superuser-only, and the scope refusals that answer 403 belong to the
-      // API-key routes, which a browser navigation never carries a key for.
+      // No 403 reaches this app on a live session: every route the SPA calls
+      // answers a superuser session, and the scope refusals that answer 403 are
+      // for API keys, which the SPA never sends. The one other 403 is a
+      // showcase refusing a write, and the components never send those.
       if (error.status === 401 || error.status === 403) {
         authService.logout();
       }

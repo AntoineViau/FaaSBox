@@ -347,7 +347,11 @@ import { ZardInputDirective } from '@shared/components/input';
                         <app-env-editor [functionId]="fn.id" [demoMode]="demoMode()" />
                       }
                       @case ('files') {
-                        <app-files-tab [functionId]="fn.id" [functionName]="fn.name" />
+                        <app-files-tab
+                          [functionId]="fn.id"
+                          [functionName]="fn.name"
+                          [demoMode]="demoMode()"
+                        />
                       }
                     }
                   </div>

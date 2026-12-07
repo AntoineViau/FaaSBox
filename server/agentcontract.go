@@ -39,9 +39,12 @@ with nothing to install:
 
 Build paths from import.meta.dir: the working directory is the root of all
 functions, not the function's own folder. Concurrent invocations are concurrent
-processes, so let SQLite do the locking. That folder is deleted with the
-function, and FaaSBox neither backs it up nor restores it: a host whose
-filesystem does not survive a redeployment starts it empty.
+processes, so let SQLite do the locking. Files can also be put in that folder
+from outside, at its root — a CSV, a JSON file, a prepared database — and the
+function reads them the same way. That folder is deleted with the function, and
+FaaSBox neither backs it up nor restores it, uploaded files included: they live
+on the instance's disk only, and a host whose filesystem does not survive a
+redeployment starts the folder empty.
 
 What you need to know before writing one:
 

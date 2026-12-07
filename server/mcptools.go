@@ -10,9 +10,11 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// The seven tools an MCP session is offered, one per verb the API already
-// publishes. mcp.go carries the transport and the instructions; this file
-// carries what an agent may do and how each argument is described to it.
+// The seven tools an MCP session is offered on the function record, one per verb
+// the API already publishes. mcp.go carries the transport and the instructions;
+// this file carries what an agent may do with a function and how each argument
+// is described to it. The four tools reaching a function's folder on disk are in
+// mcpfiles.go: another domain, with guardrails of another kind.
 //
 // **Every tool calls the operation its HTTP route calls**, never the database.
 // The scope is a parameter of those operations (cf. backend.md » Gestion des
@@ -45,9 +47,10 @@ import (
 //
 // Past the 300-line guideline, deliberately, and on the criterion manageops.go
 // already applies: what is here is one responsibility — the inventory of what an
-// agent may do — and the reader wants that inventory in one place. Cutting it by
-// domain would scatter seven ten-line handlers across three files and separate
-// the guardrails from the tools that carry them.
+// agent may do with a function — and the reader wants that inventory in one
+// place. Cutting it further would scatter seven ten-line handlers across files
+// and separate the guardrails from the tools that carry them. The folder on disk
+// is the one domain cut out, because it is not the record.
 
 // mcpTrigger is one trigger as an agent describes it. It mirrors manageTrigger
 // field for field, with two differences that are about schema inference rather than
@@ -128,8 +131,9 @@ type mcpInvokeResult struct {
 	Error      string `json:"error,omitempty"`
 }
 
-// addMCPTools registers the seven tools on a server built for one request, with
-// the scope that request carries.
+// addMCPTools registers the seven tools on the function record on a server built
+// for one request, with the scope that request carries. addMCPFileTools
+// (mcpfiles.go) registers the four on its folder.
 func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []string) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	destructive := true

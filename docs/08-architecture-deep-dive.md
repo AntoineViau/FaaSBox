@@ -109,7 +109,9 @@ PocketBase hooks keep the disk in sync in real time as records change:
 - **Create / Update** (`OnRecordAfterCreateSuccess`, `OnRecordAfterUpdateSuccess`): writes the function files to disk immediately.
 - **Delete** (`OnRecordAfterDeleteSuccess`): removes the function directory from disk.
 
-This means you never need to manage files manually. Whether you edit code in the Editor, create a function via the API, or modify a record in the Admin UI, the disk is updated instantly.
+This means you never need to manage the code's files manually. Whether you edit code in the Editor, create a function via the API, or modify a record in the Admin UI, the disk is updated instantly.
+
+The sync touches those three files and nothing else. What else sits in a function's folder — what the function wrote, the files uploaded through the Files tab, an agent's file tools or the file endpoints — is written to the disk directly, never to the database, and no sync brings it back on a fresh disk. Those writes go through a descriptor held on the function's folder (`os.Root`): a link the function planted is replaced, never followed, so an upload cannot be redirected out of the folder.
 
 ## File System Structure (Inside Container)
 

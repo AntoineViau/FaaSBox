@@ -40,14 +40,16 @@ sidecar.
 |---|---|---|
 | `pb_data/` | The SQLite database: functions, schedules, secrets, keys, logs. | **Yes.** This is the whole instance. |
 | `pb_public/` | The built Angular editor, served at `/`. | No — rebuilt from source. |
-| `functions/` | One folder per function on disk, plus its `node_modules`. | No — rewritten from the database at startup. |
+| `functions/` | One folder per function on disk, plus its `node_modules`, and the files your functions wrote or you uploaded there. | **Yes, if you keep files there.** The code comes back from the database; those files do not. |
 
-Two of the three are derived, and that is the point: the database is the source
-of truth, and the server rebuilds `functions/` from it on every boot. Losing
-that directory costs the time of one dependency install — plus anything your
-functions wrote in their own folders, a [local
-database](03-writing-functions.md#writing-to-it-yourself) included, since the
-rebuild restores only what the database holds.
+`pb_public/` is derived, and so is most of `functions/`: the database is the
+source of truth for the code, and the server rewrites each function's
+`index.ts`, `package.json` and `bun.lock` from it on every boot. What it does
+not hold is the rest of each folder — the files your functions wrote there, a
+[local database](03-writing-functions.md#writing-to-it-yourself) included, and
+the files you [uploaded](03-writing-functions.md#putting-files-there). Those
+live on the disk and nowhere else: lose the directory and they are gone, along
+with one dependency install's worth of time.
 
 Where they live:
 
@@ -336,11 +338,32 @@ Then use `faasbox` in place of the image name in the commands above.
 directory from the table above that has to survive: without it, every restart
 starts an empty instance — no functions, no keys, no logs.
 
-The other two directories are deliberately left inside the container. There is
-nothing to mount for `pb_public/`, and mounting `functions/` would mostly pin a
-cache the server rebuilds anyway — mostly, because a function that keeps [files
-of its own](03-writing-functions.md#writing-to-it-yourself) there is the one
-thing that rebuild does not bring back.
+**Mount `functions/` too as soon as a function keeps files there** — files you
+upload through the Files tab, or a database the function writes. The rebuild at
+startup brings the code back, never those files:
+
+```bash
+docker run -d -p 8080:8080 \
+  -e SUPERUSER_EMAIL=admin@example.com \
+  -e SUPERUSER_PASSWORD=your_secure_password \
+  -e FAASBOX_ENCRYPTION_KEY=... \
+  -v faasbox-data:/app/data/pb_data \
+  -v faasbox-functions:/app/functions \
+  ghcr.io/antoineviau/faasbox:latest
+```
+
+Use a **named volume**, as above: Docker fills it from the image the first
+time, with the ownership the image sets, so the server can write into it. A
+folder of the host mounted instead has to belong to the container's `faasbox`
+user, or every upload and every install fails. The volume also keeps
+`node_modules`, so a restart has nothing to reinstall.
+
+There is nothing to mount for `pb_public/`.
+
+Persisting the disk is the host's job, not FaaSBox's. A platform that gives a
+container a fresh disk at every deployment, with no volume to attach, keeps the
+database through [Litestream](14-litestream-replication.md) and loses the
+functions' files at each push.
 
 ## 3. Litestream replication (optional)
 
@@ -389,7 +412,10 @@ not do it, which is not your situation on a normal init system.
 
 ## Backup strategy
 
-Everything is in SQLite, so a backup is a file:
+The instance is in SQLite, so backing it up is backing up a file. The files
+kept in the functions' folders are not in it: back up the `functions/`
+directory — or its volume — on your side, like any other data on a server.
+For the database:
 
 1.  **Snapshot**: copy `data.db` out of `pb_data`. PocketBase can vacuum into a
     backup file.

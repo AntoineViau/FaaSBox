@@ -103,6 +103,8 @@ func TestDemoModeRefusesEveryOtherMethod(t *testing.T) {
 		{"function record update", http.MethodPatch, "/api/collections/" + faasboxFunctionsCollection + "/records/abc"},
 		{"function record deletion", http.MethodDelete, "/api/collections/" + faasboxFunctionsCollection + "/records/abc"},
 		{"management route", http.MethodPut, "/api/faasbox/functions/echo"},
+		{"file upload", http.MethodPut, "/api/faasbox/functions/echo/files/content?path=data.csv"},
+		{"file deletion", http.MethodDelete, "/api/faasbox/functions/echo/files/content?path=data.csv"},
 	}
 
 	for _, tc := range cases {

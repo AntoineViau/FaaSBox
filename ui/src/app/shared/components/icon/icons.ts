@@ -65,6 +65,7 @@ import {
   Popcorn,
   Puzzle,
   RefreshCw,
+  Upload,
   Save,
   ScrollText,
   Search,
@@ -193,6 +194,7 @@ export const ZARD_ICONS = {
   'credit-card': CreditCard,
   activity: Activity,
   'refresh-cw': RefreshCw,
+  upload: Upload,
   'scroll-text': ScrollText,
 } as const satisfies Record<string, LucideIconData>;
 

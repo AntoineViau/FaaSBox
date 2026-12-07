@@ -79,7 +79,8 @@ is why the pair exists at all — a tool has no request to read.
 - `invoke.go` / `invokeops.go`: The HTTP path with its body limit, and invoking a function as an operation. The concurrency semaphore lives on the operation side.
 - `manage.go` / `manageops.go` / `managetriggers.go`: The four management routes, the verbs behind them, and the triggers a write carries.
 - `logs.go` / `logsread.go`: Writing and pruning execution logs, and reading them back through the API.
-- `functions.go` / `files.go`: The functions collection and disk sync, and the read-only routes that browse a function's folder.
+- `functions.go`: The functions collection and disk sync.
+- `files.go` / `fileswrite.go` / `filesconfine.go` / `fileserrors.go` / `fileshttp.go`: A function's folder on disk — listing and reading it, uploading and deleting files at its root, keeping both inside the folder, the refusals they answer with, and the four routes.
 - `deps.go` / `depsstate.go` / `depsstartup.go`: Running `bun install`, recording its outcome on the record, and reinstalling at startup.
 
 **Credentials**
@@ -91,7 +92,7 @@ is why the pair exists at all — a tool has no request to read.
 
 **Agents**
 
-- `mcp.go` / `mcptools.go`: The MCP transport and the instructions a session receives, and the seven tools with their schemas.
+- `mcp.go` / `mcptools.go` / `mcpfiles.go`: The MCP transport and the instructions a session receives, the seven tools on functions with their schemas, and the four on their folders.
 - `oauth.go`: Whether the OAuth endpoints go up at all, and the primitives the other OAuth files share.
 - `oauthmeta.go` / `oauthclients.go`: The three discovery documents, and dynamic client registration.
 - `oauthauthorize.go` / `oauthconsent.go`: The authorization endpoint, and the two endpoints the consent page talks to.

@@ -127,9 +127,10 @@ import { ZardIconComponent } from '@shared/components/icon';
                 </p>
                 <p>
                   What you authorize is <strong class="text-foreground">everything</strong>:
-                  reading, writing, running and deleting every function of this instance, and
-                  reading their execution history. There is nothing to tick — the consent screen
-                  says so before you click. Cut an agent off from
+                  reading, writing, running and deleting every function of this instance, reading
+                  their execution history, and reading, uploading and deleting the files in their
+                  folders. There is nothing to tick — the consent screen says so before you click.
+                  Cut an agent off from
                   <strong class="text-foreground">Authorized agents</strong>
                   below; it stops working on its next call.
                 </p>
@@ -207,8 +208,8 @@ import { ZardIconComponent } from '@shared/components/icon';
                   >API keys</a
                 >
                 page, and it reaches <strong class="text-foreground">everything</strong>: reading,
-                writing, running and deleting every function of this instance, and reading their
-                execution history.
+                writing, running and deleting every function of this instance, reading their
+                execution history, and reading, uploading and deleting the files in their folders.
               </p>
               <p>
                 The trade of this way: the key goes

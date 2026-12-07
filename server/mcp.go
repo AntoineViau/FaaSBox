@@ -10,9 +10,10 @@ import (
 )
 
 // This file mounts the MCP server: the transport, the per-request construction,
-// and the instructions a session receives before it calls anything. The seven
-// tools live in mcptools.go — their schemas and descriptions are a file's worth
-// on their own — and the contract the instructions teach lives in
+// and the instructions a session receives before it calls anything. The tools
+// live in mcptools.go, and those reaching a function's folder in mcpfiles.go —
+// their schemas and descriptions are a file's worth on their own — and the
+// contract the instructions teach lives in
 // agentcontract.go, shared with the guide served at /llms.txt.
 //
 // It exists because the management API answers "how do I write a function" with
@@ -105,7 +106,7 @@ func keyScopeFromContext(ctx context.Context) ([]string, error) {
 // (SEP-2567).
 //
 // The schema cache is what makes that affordable: without it every request would
-// pay the reflection pass that infers the seven input schemas. The SDK ships it
+// pay the reflection pass that infers every input schema. The SDK ships it
 // for this exact deployment shape.
 func mcpHandler(app core.App, functionsDir, instanceName string, pages pagesConfig) http.Handler {
 	cache := &mcp.SchemaCache{}
@@ -160,6 +161,7 @@ func newMCPServer(app core.App, functionsDir string, allowed []string, cache *mc
 		},
 	)
 	addMCPTools(server, app, functionsDir, allowed)
+	addMCPFileTools(server, app, functionsDir, allowed)
 	return server
 }
 

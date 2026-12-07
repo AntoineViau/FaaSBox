@@ -96,7 +96,7 @@ func TestMCPServerAdvertises(t *testing.T) {
 	app, functionsDir, _ := manageApp(t)
 	session := mcpSession(t, app, functionsDir, unrestricted)
 
-	t.Run("the seven tools", func(t *testing.T) {
+	t.Run("the eleven tools", func(t *testing.T) {
 		res, err := session.ListTools(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("ListTools() failed: %v", err)
@@ -109,6 +109,7 @@ func TestMCPServerAdvertises(t *testing.T) {
 		want := []string{
 			"list_functions", "get_function", "create_function", "update_function",
 			"delete_function", "invoke_function", "get_function_logs",
+			"list_function_files", "read_function_file", "write_function_file", "delete_function_file",
 		}
 		if len(got) != len(want) {
 			t.Errorf("tools = %d, want %d: %v", len(got), len(want), got)

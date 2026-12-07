@@ -15,6 +15,7 @@ import (
 var contractMarkers = []string{
 	"bun:sqlite",                // the folder is a function's own, and holds a database
 	"import.meta.dir",           // where a path into it is built from
+	"from outside",              // files can be put there, and live on the disk only
 	"stdin", "stdout", "stderr", // execution contract
 	"envelope",      // what stdin actually carries
 	"triggerName",   // and what tells two schedules apart

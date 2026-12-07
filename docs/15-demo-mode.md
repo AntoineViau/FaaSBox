@@ -37,6 +37,8 @@ their execution history, their folder on disk, the API keys, the authorized
 agents. What it stops:
 
 - **invocations**, by HTTP and from the editor's **Run** button alike;
+- **uploading and deleting files** in a function's folder: the folder is shown,
+  the **Upload** and **Delete** buttons are disabled;
 - **cron triggers**: the scheduler is never armed, and nothing is filed as
   missed either;
 - **startup triggers**: they are not armed either, so nothing fires when the

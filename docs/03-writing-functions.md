@@ -332,14 +332,28 @@ The **Files** tab of the editor browses that folder as it is on disk right now. 
 
 Navigation is what you expect: the current path is shown at the top, a button goes back to the parent folder, and each level lists its folders first and its files after, both by name. A folder line carries how many entries it holds, `node_modules` included — a number worth knowing before you click into it. Clicking a file shows it on the right, with a **Download** button.
 
-The tab is **read-only**. It has no delete, no rename, no upload. Emptying `node_modules` is not something you ask for here; saving a `package.json` is what triggers an install. Editing the managed files stays where it belongs: `index.ts` in the **Script** tab, `package.json` in its own.
-
 Two files are shown differently:
 
 - A **binary** file is not printed. The verdict is a NUL byte in its first kilobytes, not its extension — `node_modules/.bin` is full of files with no extension at all. Download it to inspect it.
 - A file **larger than 256 KB** (`FAASBOX_MAX_FILE_VIEW`) is not printed either, and the message says how big it is. The limit is on what gets displayed, never on what gets downloaded: the **Download** button works whatever the size.
 
 > **Your working directory is the functions root, not your own folder.** A function that writes to a relative path — `Bun.write("cache.json", …)` — creates the file next to its folder, not inside it, so the Files tab will not show it. Build the path from `import.meta.dir`, which is your own folder, if you want the file to land where the tab looks.
+
+### Putting Files There
+
+At the root of the folder, the tab also takes files of your own — a CSV, a JSON file, a prepared SQLite database, an image — for your function to read. **Upload** sends one; uploading a name that already exists asks before replacing it. A file the server marks as yours shows a **Delete** button next to **Download**, and deleting has no undo.
+
+```typescript
+const csv = await Bun.file(import.meta.dir + "/data.csv").text();
+```
+
+A name is yours to choose — spaces, accents, a leading dot — as long as it is the name of one file: no `/`, 255 bytes at most. Four names are refused, because FaaSBox writes or installs them itself: `index.ts`, `package.json`, `bun.lock` and `node_modules`, whatever their case — and so is any name starting with `.faasbox-`. Editing the managed files stays where it belongs: `index.ts` in the **Script** tab, `package.json` in its own; emptying `node_modules` is not something you ask for here, saving a `package.json` is what triggers an install. A file is uploaded up to 32 MB by default (`FAASBOX_MAX_UPLOAD_SIZE`). Uploading goes to the root only: the button is disabled in a subfolder.
+
+**An uploaded file lives on the instance's disk, and only there.** It is not stored in the database and nothing backs it up: it lasts as long as that disk does. On a host that keeps the disk between restarts — a server of your own, or a container with a [persistent volume on the functions folder](10-deployment.md#persistence) — it stays. On a platform that hands you a fresh disk at every deployment, it is gone after the next one, and a function reading it fails until you upload it again. Backing it up is yours to arrange, like any file on a server.
+
+What a file holds is yours too. FaaSBox does not look inside: replacing a SQLite database while an old `-wal` file sits next to it, for instance, is yours to sort out — delete the `-wal` and `-shm` files first.
+
+An AI agent connected to the instance can do the same — list, read, upload and delete — through its file tools or the [file endpoints](09-api-reference.md#10-read-upload-and-delete-a-functions-files) with an API key.
 
 ### Writing to It Yourself
 
@@ -361,7 +375,7 @@ Three things come with it:
 
 - **Concurrent invocations are concurrent processes.** Two calls arriving together are two `bun` processes opening the same file, not two handles inside one runtime. That is what the two `PRAGMA` lines above are for: WAL mode lets one read while another writes, and `busy_timeout` makes the loser of a write race wait rather than fail. WAL also puts a `-wal` and a `-shm` file beside your database, so the Files tab shows three entries where you wrote one. Closing the database — `db.close()`, which the snippet above leaves out — checkpoints the `-wal` back into the file and removes both.
 - **Deleting the function deletes the folder**, database included. There is no undo, and the execution history goes with it.
-- **FaaSBox neither backs it up nor restores it.** [Litestream](14-litestream-replication.md) replicates the database that holds your functions — not these folders. On a host whose filesystem does not survive a redeployment, the folder comes back empty and your function starts again on a blank database. What you keep there is a cache you can afford to lose, never the record of something that matters.
+- **FaaSBox neither backs it up nor restores it** — what your function writes there, and what you upload there alike. [Litestream](14-litestream-replication.md) replicates the database that holds your functions — not these folders. The folder lasts as long as the instance's disk: on a host whose filesystem does not survive a redeployment, it comes back empty and your function starts again on a blank database, unless the functions folder sits on a [persistent volume](10-deployment.md#persistence). What you keep there is yours to back up.
 
 ## Testing in the Editor
 
@@ -436,6 +450,7 @@ Renaming a function changes that URL. The Editor warns you as soon as the name f
 | Max Stdout/Stderr Stored in Logs   | 8 KB each (`FAASBOX_MAX_LOG_OUTPUT`)  |
 | Max Concurrent Executions          | 4 (global, `FAASBOX_MAX_CONCURRENCY`) |
 | Max File Shown in the Files Tab    | 256 KB (`FAASBOX_MAX_FILE_VIEW`)      |
+| Max Uploaded File                  | 32 MB (`FAASBOX_MAX_UPLOAD_SIZE`)     |
 | Log Records Kept                   | 1000 (`FAASBOX_MAX_LOG_RETENTION`)    |
 | Max `index.ts` / `package.json`    | 1,048,576 characters each             |
 | Max Secrets per Function           | ~75 KB in clear                       |

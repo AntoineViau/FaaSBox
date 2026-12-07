@@ -105,6 +105,7 @@ These environment variables configure the FaaSBox server itself (not injected in
 | `FAASBOX_MAX_LOG_OUTPUT` | Bytes of `stdout` and `stderr` kept in each log record | `8192` |
 | `FAASBOX_MAX_LOG_PAYLOAD` | Bytes of `requestPayload` kept in each log record | `4096` |
 | `FAASBOX_MAX_FILE_VIEW` | Bytes a file may hold and still be shown in the **Files** tab | `262144` |
+| `FAASBOX_MAX_UPLOAD_SIZE` | Bytes one file uploaded into a function's folder may carry | `33554432` |
 
 Every numeric setting behaves the same way: an absent variable uses the default silently, and a value that is unparsable, negative or zero falls back to the default with a message in the server log. A bad numeric setting never prevents startup.
 
@@ -129,6 +130,8 @@ The two companions of `FAASBOX_DEMOMODE`, `FAASBOX_DEMOMODE_EMAIL` and `FAASBOX_
 `FAASBOX_MAX_OUTPUT_SIZE` applies **per stream**. A single invocation can therefore hold twice that much in memory, `stdout` plus `stderr`.
 
 `FAASBOX_MAX_FILE_VIEW` bounds **display only**. A file past it is not rendered in the Files tab, and its **Download** button still fetches it whole — raising the variable changes what you can read on screen, never what you can retrieve.
+
+`FAASBOX_MAX_UPLOAD_SIZE` bounds **one upload**, not the disk: an upload is streamed to the disk rather than held in memory, and past the limit it is refused whole. How much the functions' folders may hold altogether is the host's business — FaaSBox sets no quota. Over MCP a file also travels inside a request capped at 32 MB, so raising the variable only helps uploads made over HTTP. Whatever the variable says, an upload has to arrive within five minutes: the server closes a request still being read after that, as it does any request.
 
 Capture limits and log limits are independent. `FAASBOX_MAX_OUTPUT_SIZE` bounds what the engine keeps and returns in the HTTP response; `FAASBOX_MAX_LOG_OUTPUT` bounds the copy written to `faasbox_logs`. Setting the log limit above the capture limit is not an error, it just means no log record is ever trimmed.
 

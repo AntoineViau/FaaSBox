@@ -3,18 +3,25 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 )
+
+// This file reads what a function's directory holds on disk — the one place the
+// API answers with what the machine carries rather than what the database does.
+// Two operations, callable without a request like the management verbs of
+// manageops.go: list one level, read one file. The writing side is in
+// fileswrite.go, the confinement of both in filesconfine.go, their refusals in
+// fileserrors.go, the HTTP transport in fileshttp.go and the MCP tools in
+// mcpfiles.go.
 
 const (
 	// defaultMaxFileView bounds what is rendered inline, not what can be
@@ -28,125 +35,73 @@ const (
 // inline. Configurable via FAASBOX_MAX_FILE_VIEW environment variable.
 var maxFileView = envInt("FAASBOX_MAX_FILE_VIEW", defaultMaxFileView)
 
-// errOutsideFunction is returned when a requested path lands outside the
-// function directory, whichever way it got there. It is a rule, not an absence:
-// callers answer 400, never 404.
-var errOutsideFunction = errors.New("path escapes the function directory")
-
 // fileEntry is one line of a directory listing. Size is carried by files and
 // Entries by directories, so each is a pointer: a pointer keeps a zero-byte file
 // reporting "size": 0 while leaving the field out where it means nothing.
+//
+// Writable marks, at the root only, what the writing side accepts to replace or
+// delete. The decision is checkFileName's, so the listing cannot promise what the
+// write refuses.
 type fileEntry struct {
 	Name     string `json:"name"`
 	Dir      bool   `json:"dir"`
 	Size     *int64 `json:"size,omitempty"`
 	Entries  *int   `json:"entries,omitempty"`
 	Modified string `json:"modified"`
+	Writable bool   `json:"writable,omitempty"`
 }
 
-// resolveFunctionPath returns the absolute path rel designates inside the
-// directory of a function, named by its id, or an error when it lands outside.
-//
-// EvalSymlinks is not a matter of form. Functions execute arbitrary code with
-// their own directory in reach, so one can drop a link to /etc/passwd or to
-// pb_data and wait for it to be followed. A Clean would stop a "../.." written
-// in the URL, never a link planted at run time.
-//
-// The order is what makes it hold: join, resolve, *then* check the result is
-// prefixed by the resolved root. Checking before resolving lets the link
-// through. The root is resolved too — the functions directory may itself sit
-// behind a link, and comparing a resolved target to an unresolved root would
-// reject everything.
-//
-// The lexical check before the resolution refuses rather than accepts, so it
-// weakens nothing: it is there so that "../../pb_data/data.db" is answered as
-// the refusal it is, instead of turning into a 404 the day the file happens not
-// to exist. Collapsing the "../" against the root would have hidden the attempt
-// altogether.
-//
-// A path that does not exist surfaces as fs.ErrNotExist so callers can tell a
-// missing entry from a refusal.
-func resolveFunctionPath(functionsDir, functionId, rel string) (string, error) {
-	if !validName.MatchString(functionId) || len(functionId) > 64 {
-		return "", fmt.Errorf("invalid function id: %s", functionId)
-	}
-
-	absDir, err := filepath.Abs(filepath.Join(functionsDir, functionId))
-	if err != nil {
-		return "", err
-	}
-	root, err := filepath.EvalSymlinks(absDir)
-	if err != nil {
-		return "", err
-	}
-
-	target := filepath.Join(root, rel)
-	if !withinRoot(root, target) {
-		return "", errOutsideFunction
-	}
-
-	resolved, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return "", err
-	}
-	if !withinRoot(root, resolved) {
-		return "", errOutsideFunction
-	}
-	return resolved, nil
+// fileListing is one level of a function directory.
+type fileListing struct {
+	Path    string      `json:"path"`
+	Entries []fileEntry `json:"entries"`
 }
 
-// withinRoot reports whether path is root itself or sits under it. The trailing
-// separator is what keeps "/functions/app-extra" from passing for a child of
-// "/functions/app".
-func withinRoot(root, path string) bool {
-	return path == root || strings.HasPrefix(path, root+string(os.PathSeparator))
+// fileView is a file rendered inline: textual, and under maxFileView.
+type fileView struct {
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	Content string `json:"content"`
 }
 
-// functionFilesHandler answers GET /api/faasbox/functions/{name}/files with one
-// level of the function directory. Superuser only.
+// listFunctionFiles lists one level of the directory of a function.
 //
 // A function that was never invoked and declares no dependencies may have no
 // directory on disk yet. That is not an error: the root listing comes back
-// empty, which is the truth, and the tab says so. A segment designating no
-// function at all is a 404 — the two used to be indistinguishable, since the
-// path was built from the segment without asking the database anything.
-func functionFilesHandler(e *core.RequestEvent, functionsDir string) error {
-	fn, err := functionFromPath(e)
+// empty, which is the truth. A function that does not exist is a refusal, and
+// scopedFunction says so before the disk is touched.
+func listFunctionFiles(app core.App, functionsDir string, allowed []string, idOrName, rel string) (fileListing, error) {
+	fn, err := scopedFunction(app, allowed, idOrName)
 	if err != nil {
-		return answerFunctionLookup(e, err)
+		return fileListing{}, err
 	}
 
-	rel := e.Request.URL.Query().Get("path")
-	dir, err := resolveFunctionPath(functionsDir, fn.Id, rel)
+	dir, err := resolveReadPath(functionsDir, fn.Id, rel)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			if rel == "" {
-				return e.JSON(http.StatusOK, map[string]any{"path": "", "entries": []fileEntry{}})
-			}
-			return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
+		if errors.Is(err, errFileNotFound) && normalizeRel(rel) == "" {
+			return fileListing{Path: "", Entries: []fileEntry{}}, nil
 		}
-		return e.JSON(http.StatusBadRequest, map[string]string{"error": pathErrorMessage(err)})
+		return fileListing{}, err
 	}
 
 	info, err := os.Stat(dir)
 	if err != nil {
-		return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
+		return fileListing{}, errFileNotFound
 	}
 	if !info.IsDir() {
-		return e.JSON(http.StatusBadRequest, map[string]string{"error": "not a directory"})
+		return fileListing{}, errNotADirectory
 	}
 
 	entries, err := readLevel(dir)
 	if err != nil {
-		return e.JSON(http.StatusInternalServerError, map[string]string{
-			"error": "cannot read the directory",
-		})
+		return fileListing{}, err
 	}
-
-	return e.JSON(http.StatusOK, map[string]any{
-		"path":    normalizeRel(rel),
-		"entries": entries,
-	})
+	if normalizeRel(rel) == "" {
+		for i := range entries {
+			entries[i].Writable = !entries[i].Dir && checkFileName(entries[i].Name) == nil
+		}
+	}
+	return fileListing{Path: normalizeRel(rel), Entries: entries}, nil
 }
 
 // readLevel lists one directory level — never a walk. Directories come first,
@@ -195,52 +150,57 @@ func readLevel(dir string) ([]fileEntry, error) {
 	return entries, nil
 }
 
-// functionFileContentHandler answers GET /api/faasbox/functions/{name}/files/content.
-// Superuser only.
-//
-// Two modes on the same route. Without ?download=1 the file is rendered inline
-// when it is textual and under maxFileView; otherwise the response says why and
-// the client offers the download alone. With the flag, http.ServeContent hands
-// the file back as an attachment, uncapped.
-func functionFileContentHandler(e *core.RequestEvent, functionsDir string) error {
-	fn, err := functionFromPath(e)
+// openFunctionFile resolves and opens one file of a function directory for
+// reading. The inline view and the download both go through it, so the scope,
+// the confinement and the refusals are decided once.
+func openFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, rel string) (*os.File, os.FileInfo, error) {
+	fn, err := scopedFunction(app, allowed, idOrName)
 	if err != nil {
-		return answerFunctionLookup(e, err)
+		return nil, nil, err
 	}
-
-	rel := e.Request.URL.Query().Get("path")
 	if rel == "" {
-		return e.JSON(http.StatusBadRequest, map[string]string{"error": "missing path"})
+		return nil, nil, errMissingPath
 	}
 
-	path, err := resolveFunctionPath(functionsDir, fn.Id, rel)
+	path, err := resolveReadPath(functionsDir, fn.Id, rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Non-blocking, then weighed on the descriptor: a function can leave a FIFO
+	// in its folder, and a plain open would wait on it forever with the request
+	// held. On a regular file the flag changes nothing.
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
+			return nil, nil, errFileNotFound
 		}
-		return e.JSON(http.StatusBadRequest, map[string]string{"error": pathErrorMessage(err)})
+		return nil, nil, err
 	}
-
-	info, err := os.Stat(path)
+	info, err := file.Stat()
 	if err != nil {
-		return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
+		file.Close()
+		return nil, nil, err
 	}
 	if info.IsDir() {
-		return e.JSON(http.StatusBadRequest, map[string]string{"error": "directory"})
+		file.Close()
+		return nil, nil, errPathIsDirectory
 	}
+	if !info.Mode().IsRegular() {
+		file.Close()
+		return nil, nil, errNotARegularFile
+	}
+	return file, info, nil
+}
 
-	file, err := os.Open(path)
+// readFunctionFile renders a file inline, when it is textual and under
+// maxFileView; otherwise the refusal says why, so the caller can offer the
+// download alone.
+func readFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, rel string) (fileView, error) {
+	file, info, err := openFunctionFile(app, functionsDir, allowed, idOrName, rel)
 	if err != nil {
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "cannot read the file"})
+		return fileView{}, err
 	}
 	defer file.Close()
-
-	if e.Request.URL.Query().Get("download") == "1" {
-		e.Response.Header().Set("Content-Disposition",
-			fmt.Sprintf("attachment; filename=%q", filepath.Base(path)))
-		http.ServeContent(e.Response, e.Request, filepath.Base(path), info.ModTime(), file)
-		return nil
-	}
 
 	// Sniffed before the size is weighed: an oversized binary is refused for
 	// being binary, which is the reason that stays true whatever the cap is.
@@ -249,42 +209,30 @@ func functionFileContentHandler(e *core.RequestEvent, functionsDir string) error
 	// a perfectly healthy file, and a NUL sitting past that point would be missed.
 	n, err := io.ReadFull(file, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "cannot read the file"})
+		return fileView{}, err
 	}
 	// A NUL byte, never the extension: node_modules is full of files without one.
 	if bytes.IndexByte(head[:n], 0) >= 0 {
-		return e.JSON(http.StatusUnsupportedMediaType, map[string]any{"error": "binary"})
+		return fileView{}, errFileBinary
 	}
 
 	if info.Size() > int64(maxFileView) {
-		return e.JSON(http.StatusRequestEntityTooLarge, map[string]any{
-			"error": "too large",
-			"size":  info.Size(),
-		})
+		return fileView{}, &errFileTooLargeToView{Size: info.Size()}
 	}
 
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "cannot read the file"})
+		return fileView{}, err
 	}
-	content, err := io.ReadAll(file)
+	// Bounded by the read itself, not only by the size weighed above: the
+	// function may be growing the file while it is read.
+	content, err := io.ReadAll(io.LimitReader(file, int64(maxFileView)+1))
 	if err != nil {
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "cannot read the file"})
+		return fileView{}, err
 	}
-
-	return e.JSON(http.StatusOK, map[string]any{
-		"path":    normalizeRel(rel),
-		"size":    info.Size(),
-		"content": string(content),
-	})
-}
-
-// pathErrorMessage keeps the refusal legible without publishing an absolute
-// server path: an escape is named, anything else stays generic.
-func pathErrorMessage(err error) string {
-	if errors.Is(err, errOutsideFunction) {
-		return "path escapes the function directory"
+	if len(content) > maxFileView {
+		return fileView{}, &errFileTooLargeToView{Size: int64(len(content))}
 	}
-	return "invalid path"
+	return fileView{Path: normalizeRel(rel), Size: int64(len(content)), Content: string(content)}, nil
 }
 
 // normalizeRel renders back the path the server actually walked, so the client

@@ -368,8 +368,14 @@ The endpoint is **stateless**: every request carries its own authorization, and 
     | `delete_function` | `DELETE /api/faasbox/functions/{idOrName}` |
     | `invoke_function` | `POST /invoke/{idOrName}` |
     | `get_function_logs` | `GET /api/faasbox/functions/{idOrName}/logs` |
+    | `list_function_files` | `GET /api/faasbox/functions/{idOrName}/files` |
+    | `read_function_file` | `GET .../files/content`, text only |
+    | `write_function_file` | `PUT .../files/content`, content as text or base64 |
+    | `delete_function_file` | `DELETE .../files/content` |
 
     Each one calls the same code its route calls, so the refusals above are the refusals a tool reports — they arrive as a tool error the agent can read and act on, rather than as an HTTP status. A refused name, a refused field, an invalid cron expression and a scope refusal therefore reach the agent **word for word**. A failure on the server's side does not: it is written to the server log and the agent is told only that the call failed, exactly as the matching route answers `500` with a fixed wording.
+
+    Two file tools differ from their routes in what an agent can carry. `read_function_file` returns text up to `FAASBOX_MAX_FILE_VIEW`; a binary file is refused, and the refusal tells the agent where to go instead — a function that opens the file and returns JSON, or the download endpoint with an API key. `write_function_file` carries the content inside the JSON message, so a binary file travels as base64 and the 32 MB cap on an MCP request stops it around 24 MB; a larger file goes through the upload endpoint.
 
     `update_function` is the one that is not a plain relay. `PUT` replaces the function whole, so the tool **reads it first and merges** what the caller sent onto what is stored: a call carrying only `script` keeps the `packageJson`, the sample call, the triggers and the secrets. The explicit empty values still mean what they mean everywhere else — `plainEnv` as `{}` deletes every secret, `triggers` as `[]` deletes every trigger, `packageJson` as `""` clears the dependencies, and `sampleHeaders` as `[]` clears the sample headers.
 
@@ -507,7 +513,7 @@ Returns the decrypted environment variables of a function, as a flat JSON object
 ## 9. List a Function's Files
 **Endpoint**: `GET /api/faasbox/functions/{idOrName}/files`
 
-**Requires Superuser Authentication** (PocketBase standard `Authorization: Bearer <token>`).
+**Authentication**: an API key carrying the `canManage` flag, or a superuser session — the same right as [Manage Functions](#3-manage-functions), with the key's `allowedFunctions` scope applied the same way. A valid key *without* the flag gets `403`. The folder holds the script in clear, the installed dependencies and whatever the function wrote, and a file put there can be code the function imports: reaching it is managing the function.
 
 Returns **one level** of the function's folder on disk. Never recursive.
 
@@ -519,22 +525,33 @@ Returns **one level** of the function's folder on disk. Never recursive.
       "entries": [
         { "name": "node_modules", "dir": true,  "entries": 412, "modified": "2026-08-06T09:12:31Z" },
         { "name": "bun.lock",     "dir": false, "size": 297,    "modified": "2026-08-06T09:12:00Z" },
+        { "name": "data.csv",     "dir": false, "size": 1840,   "modified": "2026-08-06T10:02:47Z", "writable": true },
         { "name": "index.ts",     "dir": false, "size": 412,    "modified": "2026-08-06T09:12:00Z" }
       ]
     }
     ```
 - Directories come first, then files, each group sorted by name.
 - `size` is carried by files, `entries` by directories. `entries` counts one level of that directory — it is there to tell you what you are about to walk into, and it is never a recursive total.
+- `writable: true` marks, at the root only, a file you may replace or delete through the endpoints below. The managed files never carry it.
 - A function whose folder does not exist yet — never invoked, no dependencies — returns `{"path": "", "entries": []}` at the root. Nothing there is not an error; a function that does not exist at all is a `404`.
 - **400** if the segment is not a usable identifier, if `path` leaves the function folder, or if `path` names a file rather than a directory.
 - **404** if the segment designates no function, or if `path` names something that does not exist.
 
 ---
 
-## 10. Read a Function's File
-**Endpoint**: `GET /api/faasbox/functions/{idOrName}/files/content`
+## 10. Read, Upload and Delete a Function's Files
 
-**Requires Superuser Authentication** (PocketBase standard `Authorization: Bearer <token>`).
+Three endpoints on one path, `/api/faasbox/functions/{idOrName}/files/content`, under the same authentication and scope as [List a Function's Files](#9-list-a-functions-files).
+
+| Method | Effect | Codes |
+|---|---|---|
+| `GET` | Reads a file, or downloads it with `download=1` | `200`, `400`, `401`, `403`, `404`, `413`, `415` |
+| `PUT` | Uploads a file to the root of the folder | `200`, `201`, `400`, `401`, `403`, `404`, `409`, `413`, `507` |
+| `DELETE` | Deletes a file at the root of the folder | `204`, `400`, `401`, `403`, `404`, `409` |
+
+`401` and `403` are the authentication's — a missing or wrong key, a key without `canManage` or out of scope. None of the refusals below uses them.
+
+### Reading
 
 Two modes on one endpoint, chosen by `download`.
 
@@ -550,14 +567,51 @@ Two modes on one endpoint, chosen by `download`.
 - **415** if the file is binary, with `{"error": "binary"}`. The verdict is a NUL byte in the first 8 KB, never the extension — `node_modules` is full of files without one.
 - **413** if the file is larger than `FAASBOX_MAX_FILE_VIEW` (default 256 KB), with `{"error": "too large", "size": 4194304}`.
 - **Response** with `download=1`: the file itself, served as `Content-Disposition: attachment`, **with no size limit**. The limit is on what is rendered inline, not on what can be fetched — displaying 40 MB in a browser is a defect, downloading them is not. `415` and `413` do not apply here.
-- **400** if the segment is not a usable identifier, if `path` is missing, if `path` names a directory, or if `path` leaves the function folder.
+- **400** if the segment is not a usable identifier, if `path` is missing, if `path` names a directory, if it names something that is not a regular file — a named pipe a function left there, say, with `{"error": "not a regular file"}` —, or if `path` leaves the function folder.
 - **404** if the segment designates no function, or if `path` names something that does not exist.
 
 A `path` that leaves the folder is a `400`, never a `404`: the refusal is a rule, not an absence, and answering "not found" would suggest that a different spelling might work.
 
 That refusal covers symbolic links, and that is the point rather than a detail. A function executes arbitrary code with its own folder within reach, so it can drop a link pointing at `/etc/passwd` or at the database and wait for it to be followed. The server therefore resolves links **before** deciding, not after: a check made on the requested path alone would stop a `../..` typed into the URL and let the link through.
 
-Both endpoints are read-only. There is no counterpart that writes, deletes or uploads.
+### Uploading
+
+```bash
+curl -X PUT \
+  -H "X-API-Key: fbx_..." \
+  --data-binary @data.csv \
+  "https://your-instance.example.com/api/faasbox/functions/{idOrName}/files/content?path=data.csv"
+```
+
+- **Query Parameters**: `path` (required), the **file name** — files are written at the root of the folder, never in a subfolder; `overwrite=1` to replace an existing file.
+- **Body**: the file itself, raw. Not JSON, not multipart; the `Content-Type` is ignored. Up to `FAASBOX_MAX_UPLOAD_SIZE`, 32 MB by default, and within five minutes: the server closes a request still being read after that.
+- **Response**: `201` for a new file, `200` for a replacement:
+    ```json
+    { "path": "data.csv", "size": 1840, "modified": "2026-08-06T10:02:47Z", "replaced": false }
+    ```
+
+The file lands at the root of the function's folder, where the function reads it from `import.meta.dir`. **It lives on the instance's disk only**: it is not in the database, nothing backs it up, and a host whose disk does not survive a redeployment loses it (see [10 - Deployment](10-deployment.md#persistence)). What it holds is yours: the server never looks inside, and refuses nothing but the names below. A `package-lock.json` or a `yarn.lock` you put there may be picked up by the next dependency install — your call, not a refusal.
+
+A name is free: spaces, accents, a leading dot are accepted. It only has to be the name of one file — no `/`, not `.` or `..`, no NUL byte, valid UTF-8, 255 bytes at most, what the filesystem accepts. Four names are refused because FaaSBox manages them itself — `index.ts`, `package.json` and `bun.lock`, written from the database, and `node_modules`, installed by FaaSBox — whatever their case, and so is any name starting with `.faasbox-`, which the server keeps for its own files. Edit the script and the dependencies through [Manage Functions](#3-manage-functions).
+
+| Code | Body | Meaning |
+|---|---|---|
+| `400` | `{"error": "missing path"}` | `path` is missing |
+| `400` | `{"error": "subdirectories are not supported"}` | `path` holds a `/` |
+| `400` | `{"error": "invalid name"}` | `path` is `.` or `..`, carries a NUL byte, is not UTF-8, or is past 255 bytes |
+| `400` | `{"error": "reserved name"}` | the name is one FaaSBox manages |
+| `404` | `{"error": "Function not found"}` | the segment designates no function |
+| `409` | `{"error": "exists"}` | a file of that name exists and `overwrite=1` is absent |
+| `409` | `{"error": "directory"}` | a folder carries that name, with or without `overwrite` |
+| `409` | `{"error": "function directory is not a plain directory"}` | the function's folder has been replaced by a link; nothing is written |
+| `413` | `{"error": "too large", "limit": 33554432}` | the body is past the limit |
+| `507` | `{"error": "disk full"}` | the disk of the instance is full; nothing is written |
+
+The content is written to a temporary file next to the target, then renamed over it: a function reading the file while it is replaced keeps the old one, and the next read gets the new one whole. A refused or interrupted upload leaves nothing behind.
+
+### Deleting
+
+`DELETE .../files/content?path=data.csv` deletes a file at the root and answers `204`. There is no undo. A symbolic link is removed itself, never what it points at. The naming rule applies as for an upload: a reserved name is a `400`, a folder a `409` `directory`, and a file that is not there — or a function whose folder does not exist yet — a `404`.
 
 ---
 
@@ -653,6 +707,7 @@ whatever the endpoint:
 ```
 
 That covers `POST /invoke/{idOrName}`, the whole of [Manage Functions](#3-manage-functions),
+uploading and deleting a [function's files](#10-read-upload-and-delete-a-functions-files),
 [Create an API key](#7-create-api-key), `/mcp`, and PocketBase's own
 collections API — the admin at `/_/` reads normally and writes nothing.
 
@@ -740,7 +795,7 @@ curl -i https://pages.example.com/f/hello?name=Ada
 
 The guide an AI agent reads when it holds an API key but no MCP client — see [Without MCP](13-ai-agents.md#without-mcp-a-key-and-llmstxt). Markdown, served as `text/plain; charset=utf-8`, opening on the instance's title and a quoted summary, as the [llms.txt](https://llmstxt.org) proposal lays out.
 
-- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
+- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the four on a function's files (sections 9 and 10), the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
 - **What it leaves out**: the server version, which is not public (see [Instance Version](#13-instance-version)), and any address taken from the request. Its paths are relative to wherever it was fetched from.
 - **Composed once, at startup**: it follows the version of the server answering, and the instance name and the pages host the server was started with.
 - **Where**: on every host but the pages host, which serves `/f/` and nothing else. A demo instance serves it too; nothing it describes can be written there.
