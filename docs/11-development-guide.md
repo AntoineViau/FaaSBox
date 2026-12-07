@@ -82,17 +82,19 @@ is why the pair exists at all — a tool has no request to read.
 - `functions.go`: The functions collection and disk sync.
 - `files.go` / `fileswrite.go` / `filesconfine.go` / `fileserrors.go` / `fileshttp.go`: A function's folder on disk — listing and reading it, uploading and deleting files at its root, keeping both inside the folder, the refusals they answer with, and the four routes.
 - `deps.go` / `depsstate.go` / `depsstartup.go`: Running `bun install`, recording its outcome on the record, and reinstalling at startup.
+- `pageaccounts.go` / `pageaccountshttp.go`: The accounts that protect a function's public page — their collection, the rules a username and a password are held to, the three verbs and their refusals — and the three routes.
 
 **Credentials**
 
 - `apikeys.go`: Middleware, hashing and scope enforcement.
+- `pageauth.go`: What a visitor of a protected page has to show — the Basic Auth check `/f/` runs before anything else.
 - `crypto.go` / `cryptofields.go`: The cipher and the two subkeys derived from `FAASBOX_ENCRYPTION_KEY` — one that encrypts, one that computes the keyed fingerprints the server looks a row up by — and where each encrypted column lives: the hooks that seal them on the way in, the hook that stamps those fingerprints, the enrichment that opens them for a response, and the accessors the server reads them through.
 - `ratelimit.go`: Turning PocketBase's rate limiter on at startup, without writing its rules.
 - `superuser.go`: Seeding the superuser from `SUPERUSER_EMAIL` and `SUPERUSER_PASSWORD` on an instance that has none, and `SUPERUSER_RESET`, which imposes them again.
 
 **Agents**
 
-- `mcp.go` / `mcptools.go` / `mcpfiles.go`: The MCP transport and the instructions a session receives, the seven tools on functions with their schemas, and the four on their folders.
+- `mcp.go` / `mcptools.go` / `mcpfiles.go` / `mcppageaccounts.go`: The MCP transport and the instructions a session receives, the seven tools on functions with their schemas, the four on their folders, and the three on the accounts of their public pages.
 - `oauth.go`: Whether the OAuth endpoints go up at all, and the primitives the other OAuth files share.
 - `oauthmeta.go` / `oauthclients.go`: The three discovery documents, and dynamic client registration.
 - `oauthauthorize.go` / `oauthconsent.go`: The authorization endpoint, and the two endpoints the consent page talks to.

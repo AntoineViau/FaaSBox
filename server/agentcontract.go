@@ -69,7 +69,9 @@ What you need to know before writing one:
    triggerName is how a function wired on two schedules tells them apart. An
    invocation made over MCP carries {"trigger":"mcp","body"} — there is no
    request behind it, so nothing else is there to read. A request on a public
-   route carries the HTTP shape with "trigger":"route".
+   route carries the HTTP shape with "trigger":"route". The page of a function
+   can be protected by accounts, and a visitor must then sign in to reach it:
+   the envelope also carries "user", the name the visitor signed in with.
 
    Four headers never reach a function, whatever their casing: x-api-key,
    authorization, cookie and proxy-authorization. They authenticate the caller,

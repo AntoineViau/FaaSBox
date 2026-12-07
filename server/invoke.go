@@ -50,7 +50,7 @@ func invokeHandler(e *core.RequestEvent, functionsDir string) error {
 	// know what a *http.Request is, and the transport is the only place that
 	// does (cf. the cut between invoke.go and invokeops.go).
 	outcome, err := invokeFunction(e.Request.Context(), e.App, functionsDir, scopedInvocation(allowed),
-		e.Request.PathValue("name"), newHTTPInput(e.Request, body, triggerHTTP))
+		e.Request.PathValue("name"), newHTTPInput(e.Request, body, triggerHTTP, ""))
 	if err != nil {
 		return answerInvokeFailure(e, outcome, err)
 	}

@@ -11,10 +11,11 @@ import (
 
 // This file mounts the MCP server: the transport, the per-request construction,
 // and the instructions a session receives before it calls anything. The tools
-// live in mcptools.go, and those reaching a function's folder in mcpfiles.go —
-// their schemas and descriptions are a file's worth on their own — and the
-// contract the instructions teach lives in
-// agentcontract.go, shared with the guide served at /llms.txt.
+// live in mcptools.go, those reaching a function's folder in mcpfiles.go and
+// those deciding who opens its public page in mcppageaccounts.go — their schemas
+// and descriptions are a file's worth on their own — and the contract the
+// instructions teach lives in agentcontract.go, shared with the guide served at
+// /llms.txt.
 //
 // It exists because the management API answers "how do I write a function" with
 // a list of endpoints and nothing else. An agent handed a URL and a key has to
@@ -162,6 +163,7 @@ func newMCPServer(app core.App, functionsDir string, allowed []string, cache *mc
 	)
 	addMCPTools(server, app, functionsDir, allowed)
 	addMCPFileTools(server, app, functionsDir, allowed)
+	addMCPPageAccountTools(server, app, allowed)
 	return server
 }
 

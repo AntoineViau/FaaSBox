@@ -128,9 +128,9 @@ import { ZardIconComponent } from '@shared/components/icon';
                 <p>
                   What you authorize is <strong class="text-foreground">everything</strong>:
                   reading, writing, running and deleting every function of this instance, reading
-                  their execution history, and reading, uploading and deleting the files in their
-                  folders. There is nothing to tick — the consent screen says so before you click.
-                  Cut an agent off from
+                  their execution history, reading, uploading and deleting the files in their
+                  folders, and deciding who may open their protected public pages. There is nothing
+                  to tick — the consent screen says so before you click. Cut an agent off from
                   <strong class="text-foreground">Authorized agents</strong>
                   below; it stops working on its next call.
                 </p>
@@ -209,7 +209,8 @@ import { ZardIconComponent } from '@shared/components/icon';
                 >
                 page, and it reaches <strong class="text-foreground">everything</strong>: reading,
                 writing, running and deleting every function of this instance, reading their
-                execution history, and reading, uploading and deleting the files in their folders.
+                execution history, reading, uploading and deleting the files in their folders, and
+                deciding who may open their protected public pages.
               </p>
               <p>
                 The trade of this way: the key goes

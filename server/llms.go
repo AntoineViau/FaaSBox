@@ -69,7 +69,8 @@ const llmsSummary = `> FaaSBox runs short TypeScript functions on Bun, called ov
 // written for an agent with curl.
 //
 // Distilled from docs/09-api-reference.md, sections 1 to 4 and those on a
-// function's files, and from docs/13-ai-agents.md for the traps. Code samples
+// function's files and on the accounts of its page, and from
+// docs/13-ai-agents.md for the traps. Code samples
 // are indented rather than fenced: this is a Go raw string, and a backtick would
 // close it.
 const llmsHTTPAPI = `## Calling this instance
@@ -101,6 +102,9 @@ and survives a rename: use it once you have it.
     GET    /api/faasbox/functions/{idOrName}/files/content?path=FILE  read a text file
     PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME  upload, raw body
     DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME  delete a file
+    GET    /api/faasbox/functions/{idOrName}/page-accounts            the accounts of its public page
+    PUT    /api/faasbox/functions/{idOrName}/page-accounts            add or replace one
+    DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME  delete one
 
 GET /functions answers {"functions":[{"id","name","invoke"}],"count"}. A 401
 means the key is missing or wrong, a 403 that it lacks canManage, has expired,
@@ -194,10 +198,30 @@ These files live on this instance's disk only. They are not in the database,
 nothing backs them up, and a host whose disk does not survive a redeployment
 loses them.
 
+## Accounts of a public page
+
+A function published by a "route" trigger answers anyone on /f/. Give it one
+account or more and its page asks every visitor for Basic Auth credentials
+instead, answering 401 to whoever cannot sign in:
+
+    curl -X PUT -H "X-API-Key: fbx_..." \
+      -d '{"username":"alice","password":"..."}' \
+      "/api/faasbox/functions/{idOrName}/page-accounts"
+
+201 answers a new account, 200 a password replaced: writing a name that exists
+replaces its password. The password is never read back, by you or by anyone —
+use one the user gave you, or generate one and give it to the user. A name is
+"invalid username" when empty, carrying ":" or a control character, or past 255
+bytes; a password is "invalid password" when empty or past 72 bytes. GET
+answers {"accounts":[{"username","created","updated"}],"count"}, and an empty
+list is a page open to anyone. DELETE answers 204, or 404 "account not found";
+deleting the last account opens the page to anyone again, so ask the user
+first. The function reads who signed in as "user" in its envelope.
+
 ## What this key cannot do
 
 Create API keys, read a secret back, or reach anything but the functions it
-designates, their history and their folders.`
+designates, their history, their folders and the accounts of their pages.`
 
 // httpWritesReplace is the sixth point of the contract over HTTP.
 //

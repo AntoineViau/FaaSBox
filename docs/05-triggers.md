@@ -173,6 +173,32 @@ The pages are served on a host of their own, declared by `FAASBOX_PAGES_URL`, an
 
 A public route runs in the same execution slots as everything else. A visitor who keeps them busy makes `/invoke` answer `429` and makes scheduled runs wait; there is no separate quota for `/f/` and no rate limit on it.
 
+### Protecting the Page with Accounts
+
+A public page answers whoever has its address. To keep one for a few people — an internal page, a dashboard, a tool for a client — give it **accounts**: a username and a password each. As soon as a function carries one, its page asks every visitor to sign in (HTTP Basic authentication), and the browser shows its own login prompt. With no account, the page is open to anyone again.
+
+The **Page access** panel sits under the trigger cards. It shows up as soon as a public route is on screen, saved or not, or once the function already carries an account. It says whether the page is **open to anyone who has the address** or **protected**, and by how many accounts.
+
+- **Add** takes a username and a password. **Change password** sets a new one for that name; writing a name that already exists does the same.
+- **Delete** asks first. Deleting the **last** account says so: the page becomes open to anyone who has its address.
+- **Accounts are saved at once**, each gesture on its own, and the Save button of the triggers does not cover them.
+- **A password is never shown again**, not even to you: the server keeps a hash of it and nothing else. Lost, it is replaced, never read back.
+- A username cannot be empty, contain `:` or a control character, or be longer than 255 bytes. A password cannot be empty or longer than 72 bytes. Anything else is yours to choose: there is no minimum length.
+
+The function learns who signed in: its envelope carries the name in `"user"` ([The Input Envelope](03-writing-functions.md#the-input-envelope)). The password never reaches it, nor the execution log.
+
+A visitor who cannot sign in — no credentials, a wrong password, an unknown name — gets the same `401`, and the function does not run: nothing is written to the execution log, and no execution slot is taken. A page that does not exist still answers `404`, accounts or not; so someone trying names can tell that a protected page exists, without seeing anything of it.
+
+What to know before relying on it:
+
+- **There is no sign-out.** Basic authentication has none: the browser keeps the credentials until it is closed.
+- **Each page asks for its own credentials.** The browser keeps them per page, so a visitor signed in to one page is asked again on the next.
+- **Serve the pages over HTTPS.** The password travels with every request; over plain `http://`, anyone on the network can read it. FaaSBox does not check this: it is the job of whatever serves the pages host.
+- **Nothing limits how many attempts a visitor makes.** Every wrong password costs the server a hash comparison, and nothing locks an account. Choose passwords that are not guessable.
+- **The panel does not follow changes made elsewhere live.** An account added by an agent or through the API appears when the function is reloaded.
+
+Accounts can also be managed with a management API key ([09 - API Reference](09-api-reference.md#16-protect-a-public-page)) and by an AI agent ([13 - AI Agents](13-ai-agents.md#what-the-agent-gets)).
+
 ## Monitoring Triggers
 Every time a trigger fires, it creates an entry in the **faasbox_logs** collection with the `trigger` set to `cron` or `startup` — and every request on a public route writes one with `route`. You can see the success/failure status and the output of the run there.
 

@@ -82,6 +82,11 @@ type executionInput struct {
 
 // httpEnvelope is what an HTTP invocation hands to the function, on /invoke and
 // on /f/ alike.
+//
+// User is the name a visitor signed in with on a protected page, and is there
+// only then: an open page, /invoke, the triggers and MCP never carry it. The
+// password never enters — authorization stays among deniedHeaders — so a log
+// entry holds who signed in and nothing that would sign in again.
 type httpEnvelope struct {
 	Trigger string            `json:"trigger"`
 	Method  string            `json:"method"`
@@ -89,6 +94,7 @@ type httpEnvelope struct {
 	Query   map[string]string `json:"query"`
 	Headers map[string]string `json:"headers"`
 	Body    string            `json:"body"`
+	User    string            `json:"user,omitempty"`
 }
 
 // triggerEnvelope is what a scheduled run — cron or startup — hands to the
@@ -112,12 +118,14 @@ type mcpEnvelope struct {
 // newHTTPInput builds the envelope of an HTTP invocation. trigger is
 // triggerHTTP or triggerRoute: its two callers each serve one route and pass
 // their constant, on the model of newTriggerInput — nothing here deduces it from
-// the path.
+// the path. user is the name a visitor signed in with on a protected page, and
+// empty everywhere else; it is handed over by the caller that checked it, never
+// read off the request here.
 //
 // body is carried over untouched. The transport has already bounded it and
 // checked it is valid UTF-8, which is what a JSON envelope needs to carry bytes
 // without mangling them; nothing here parses it, and nothing here may.
-func newHTTPInput(r *http.Request, body []byte, trigger string) executionInput {
+func newHTTPInput(r *http.Request, body []byte, trigger, user string) executionInput {
 	return executionInput{
 		Trigger: trigger,
 		Envelope: marshalEnvelope(httpEnvelope{
@@ -129,6 +137,7 @@ func newHTTPInput(r *http.Request, body []byte, trigger string) executionInput {
 			Query:   flattenQuery(r.URL.Query()),
 			Headers: envelopeHeaders(r.Header),
 			Body:    string(body),
+			User:    user,
 		}),
 	}
 }

@@ -181,6 +181,10 @@ func classifyManageFailure(err error) *manageRefusal {
 	if refusal := classifyFileFailure(err); refusal != nil {
 		return refusal
 	}
+	// So do the accounts of a public page, for the same reason.
+	if refusal := classifyPageAccountFailure(err); refusal != nil {
+		return refusal
+	}
 
 	switch {
 	case errors.Is(err, errInvalidFunctionName):

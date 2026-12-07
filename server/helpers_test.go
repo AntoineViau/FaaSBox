@@ -73,9 +73,9 @@ func setupFieldEncryption(t testing.TB, app core.App) {
 	registerFieldEncryption(app)
 }
 
-// setupFaaSCollections creates the four FaaSBox collections on the test app, in
-// the order OnServe uses: functions first, since the triggers and the logs
-// carry a relation to it.
+// setupFaaSCollections creates the five FaaSBox collections on the test app, in
+// the order OnServe uses: functions first, since the triggers, the logs and the
+// page accounts carry a relation to it.
 func setupFaaSCollections(t testing.TB, app core.App) {
 	t.Helper()
 	setupBlindIndexes(app)
@@ -90,6 +90,9 @@ func setupFaaSCollections(t testing.TB, app core.App) {
 	}
 	if err := ensureLogsCollection(app); err != nil {
 		t.Fatalf("failed to create logs collection: %v", err)
+	}
+	if err := ensurePageAccountsCollection(app); err != nil {
+		t.Fatalf("failed to create page accounts collection: %v", err)
 	}
 }
 
@@ -375,6 +378,9 @@ func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir 
 	manage.DELETE("/{name}/files/content", func(re *core.RequestEvent) error {
 		return functionFileDeleteHandler(re, functionsDir)
 	})
+	manage.GET("/{name}/page-accounts", pageAccountsHandler)
+	manage.PUT("/{name}/page-accounts", setPageAccountHandler)
+	manage.DELETE("/{name}/page-accounts", deletePageAccountHandler)
 
 	// The MCP server, mounted exactly as main.go mounts it — the middleware
 	// chain is what the endpoint's refusals are made of.

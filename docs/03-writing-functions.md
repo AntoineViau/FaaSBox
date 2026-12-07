@@ -90,7 +90,13 @@ Its shape follows the trigger.
 
 `trigger` is `startup` instead of `cron` for a [startup trigger](05-triggers.md#running-at-startup); everything else is identical.
 
-**A visitor on a public route** — `/f/{name}` on the pages host, with no key: the same shape as an HTTP call, with `"trigger": "route"` and the method the visitor used (see [Serving a Public Page](#serving-a-public-page)).
+**A visitor on a public route** — `/f/{name}` on the pages host, with no key: the same shape as an HTTP call, with `"trigger": "route"` and the method the visitor used (see [Serving a Public Page](#serving-a-public-page)). When the page is [protected by accounts](05-triggers.md#protecting-the-page-with-accounts), the envelope also carries `"user"`, the name the visitor signed in with:
+
+```json
+{ "trigger": "route", "method": "GET", "path": "/f/dashboard", "query": {}, "headers": { "accept": "text/html" }, "body": "", "user": "alice" }
+```
+
+`"user"` is there on a protected page only. An open page, `/invoke`, a trigger and an agent never carry it. The password never reaches the function: the `authorization` header is one of the four that are always stripped.
 
 **An AI agent**, through the [MCP endpoint](13-ai-agents.md) — no HTTP request is behind the call, so nothing is invented to describe one:
 
@@ -204,6 +210,16 @@ console.log(JSON.stringify({ status: 302, headers: { location: "https://example.
 ```
 
 > **Escape what you echo.** A page that writes a query parameter, a header or the body back into HTML without escaping it lets anyone who sends a link run their script on your pages host. The host is kept apart from the Editor so that such a slip cannot reach your session — it still reaches your visitors.
+
+A page can be kept for a few people by giving the function accounts ([Protecting the Page with Accounts](05-triggers.md#protecting-the-page-with-accounts)). The function then runs only for a visitor who signed in, and reads who it is in `req.user` — escape it like anything else you echo:
+
+```typescript
+const req = JSON.parse(await Bun.stdin.text());
+console.log(JSON.stringify({
+  headers: { "content-type": "text/html; charset=utf-8" },
+  body: `<h1>Hello ${escapeHtml(req.user ?? "visitor")}</h1>`,
+}));
+```
 
 ### What Is Refused
 

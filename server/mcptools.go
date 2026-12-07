@@ -133,7 +133,8 @@ type mcpInvokeResult struct {
 
 // addMCPTools registers the seven tools on the function record on a server built
 // for one request, with the scope that request carries. addMCPFileTools
-// (mcpfiles.go) registers the four on its folder.
+// (mcpfiles.go) registers the four on its folder, addMCPPageAccountTools
+// (mcppageaccounts.go) the three on the accounts of its public page.
 func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []string) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	destructive := true

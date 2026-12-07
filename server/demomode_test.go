@@ -276,6 +276,7 @@ func TestNoCollectionDeclaresAnAccessRule(t *testing.T) {
 		faasboxLogsCollection,
 		faasboxOAuthClientsCollection,
 		faasboxOAuthGrantsCollection,
+		faasboxPageAccountsCollection,
 	}
 
 	for _, name := range names {

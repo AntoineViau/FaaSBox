@@ -79,9 +79,9 @@ func main() {
 				e.Router.BindFunc(refuseWrites)
 			}
 
-			// Ensure collections exist. Functions first: the triggers and the
-			// logs carry a relation to it, and a relation field needs the id of
-			// the collection it points at.
+			// Ensure collections exist. Functions first: the triggers, the logs
+			// and the page accounts carry a relation to it, and a relation field
+			// needs the id of the collection it points at.
 			if err := ensureFunctionsCollection(e.App); err != nil {
 				return fmt.Errorf("failed to create %s collection: %w", faasboxFunctionsCollection, err)
 			}
@@ -93,6 +93,9 @@ func main() {
 			}
 			if err := ensureLogsCollection(e.App); err != nil {
 				return fmt.Errorf("failed to create %s collection: %w", faasboxLogsCollection, err)
+			}
+			if err := ensurePageAccountsCollection(e.App); err != nil {
+				return fmt.Errorf("failed to create %s collection: %w", faasboxPageAccountsCollection, err)
 			}
 
 			// Arm PocketBase's own rate limiter, off by default. Same reason
@@ -251,6 +254,11 @@ func main() {
 			manage.DELETE("/{name}/files/content", func(re *core.RequestEvent) error {
 				return functionFileDeleteHandler(re, functionsDir)
 			})
+			// The accounts that protect the public page of a function. Same
+			// right again: they decide who may run it on /f/.
+			manage.GET("/{name}/page-accounts", pageAccountsHandler)
+			manage.PUT("/{name}/page-accounts", setPageAccountHandler)
+			manage.DELETE("/{name}/page-accounts", deletePageAccountHandler)
 
 			// The MCP server, behind the same two middlewares — writing a
 			// function through a tool is the same right as writing it through
@@ -356,6 +364,10 @@ func main() {
 	// Encrypt the business columns of every collection at rest, and decrypt them
 	// for the responses the editor reads. Bound last, for the ordering above.
 	registerFieldEncryption(app)
+
+	// Keep the hash of a page account out of every collections API response,
+	// the superuser's included: Hidden alone yields to a superuser session.
+	app.OnRecordEnrich(faasboxPageAccountsCollection).BindFunc(hidePasswordHashHook)
 
 	// Live-sync the cron scheduler when a trigger record changes
 	app.OnRecordAfterCreateSuccess(faasboxTriggersCollection).BindFunc(func(e *core.RecordEvent) error {

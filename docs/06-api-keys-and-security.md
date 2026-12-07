@@ -69,7 +69,7 @@ A key has two independent dimensions of authority. The **scope** says *which* fu
 | `canManage` | What the key can do |
 |-------------|---------------------|
 | Absent or `false` | Invoke functions and list them. This is what every key could do before the flag existed. |
-| `true` | The above, plus create, replace and delete functions, read their execution history, read, upload and delete the files in their folders, and open an [MCP session](13-ai-agents.md) that does all of it — see [09 - API Reference](09-api-reference.md). |
+| `true` | The above, plus create, replace and delete functions, read their execution history, read, upload and delete the files in their folders, add, replace and delete the accounts that protect their public pages, and open an [MCP session](13-ai-agents.md) that does all of it — see [09 - API Reference](09-api-reference.md). |
 
 **Read that second row again before you tick the box.** Replacing a function means writing the code this server executes. A leaked invocation key lets someone call what you already wrote; a leaked management key lets them write anything and have it run, with your secrets in its environment and your network within reach. The two are not on the same scale, and the flag is off by default for that reason.
 
@@ -151,7 +151,7 @@ Your database file is what gets backed up, replicated to S3 and restored on anot
 
 **Not encrypted**, and on purpose:
 
-- **Credential hashes** — the SHA-256 of an API key, the token fingerprints of an agent. Encrypting one would make the database plus the key hand back a usable credential.
+- **Credential hashes** — the SHA-256 of an API key, the token fingerprints of an agent, the bcrypt hash of a [page account](05-triggers.md#protecting-the-page-with-accounts)'s password. Encrypting one would make the database plus the key hand back a usable credential. The username of a page account is encrypted like the rest.
 - **Two lookup fingerprints** — see below.
 - **The shape of your instance** — how many functions, when they were created and changed, how many times each ran, with what status, duration and exit code, and roughly how big each encrypted value is. Column-level encryption does not go below that. If that floor matters to you, encrypt the backup itself.
 

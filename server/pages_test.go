@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/logger"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // --- Configuration ---
@@ -907,4 +909,287 @@ func serverLogHas(t testing.TB, app core.App, message, key, value string) bool {
 		}
 	}
 	return false
+}
+
+// --- Protected pages ---
+
+// The account the protected fixtures carry.
+const (
+	pageUser     = "alice"
+	pagePassword = "s3cret-page-pw"
+)
+
+// authRequiredBody is the one 401 a protected page answers, whatever failed.
+const authRequiredBody = `{"error":"authentication required"}`
+
+// basicAuth is the Authorization header a browser sends for these credentials.
+func basicAuth(user, pass string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+}
+
+// protectedPagesApp is pagesApp with one account on the page.
+func protectedPagesApp(t testing.TB, script string) (*tests.TestApp, string, *core.Record) {
+	t.Helper()
+	app, dir, fn := pagesApp(t, script)
+	mustSetPageAccount(t, app, fn.Id, pageUser, pagePassword)
+	return app, dir, fn
+}
+
+// expectChallenge checks the header a browser needs to ask for credentials.
+func expectChallenge(realm string) func(testing.TB, *tests.TestApp, *http.Response) {
+	return func(t testing.TB, _ *tests.TestApp, res *http.Response) {
+		want := `Basic realm="` + realm + `", charset="UTF-8"`
+		if got := res.Header.Get("WWW-Authenticate"); got != want {
+			t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestProtectedPage_RefusesWhoeverCannotSignIn covers every way of failing:
+// the same 401, the same body, the same challenge — the visitor learns neither
+// whether the name exists nor what failed — and nothing runs, nothing is
+// recorded, nothing of ours is logged.
+func TestProtectedPage_RefusesWhoeverCannotSignIn(t *testing.T) {
+	app, dir, fn := protectedPagesApp(t, ranPageScript)
+	// A password at bcrypt's very limit, to prove one byte more does not sign
+	// in on a truncated comparison.
+	long := strings.Repeat("L", maxPasswordBytes)
+	mustSetPageAccount(t, app, fn.Id, "long", long)
+	enableServerLogs(t, app)
+
+	cases := []struct{ label, header string }{
+		{"no credentials", ""},
+		{"a wrong password", basicAuth(pageUser, "wrong")},
+		{"an unknown name", basicAuth("mallory", pagePassword)},
+		{"another scheme", "Bearer " + pagePassword},
+		{"invalid base64", "Basic !!!not-base64"},
+		{"no colon", "Basic " + base64.StdEncoding.EncodeToString([]byte(pageUser+pagePassword))},
+		{"an empty name", basicAuth("", pagePassword)},
+		{"a password past bcrypt's limit", basicAuth("long", long+"x")},
+	}
+	for _, tc := range cases {
+		headers := map[string]string{}
+		if tc.header != "" {
+			headers["Authorization"] = tc.header
+		}
+		pagesScenario(app, dir, tests.ApiScenario{
+			Name:               tc.label,
+			Method:             http.MethodGet,
+			URL:                pageURL("/f/page"),
+			Headers:            headers,
+			ExpectedStatus:     401,
+			ExpectedContent:    []string{authRequiredBody},
+			NotExpectedContent: []string{"page-ran", "mallory", "wrong"},
+			AfterTestFunc:      expectChallenge("page"),
+		}).Test(t)
+	}
+
+	if n := countExecutionLogs(t, app, "page"); n != 0 {
+		t.Errorf("execution logs = %d after refusals, want 0: nothing ran", n)
+	}
+	for _, message := range serverLogMessages(t, app) {
+		if strings.HasPrefix(message, "faasbox") {
+			t.Errorf("a refusal logged %q", message)
+		}
+	}
+
+	// The account at the limit itself signs in: the 401 above is the extra byte.
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:            "the password at bcrypt's limit",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		Headers:         map[string]string{"Authorization": basicAuth("long", long)},
+		ExpectedStatus:  200,
+		ExpectedContent: []string{"page-ran"},
+	}).Test(t)
+}
+
+// TestProtectedPage_ServesWhoSignsIn covers the way through: the function runs,
+// and its envelope carries the name — and still not the authorization header,
+// on stdin as in the log.
+func TestProtectedPage_ServesWhoSignsIn(t *testing.T) {
+	app, dir, _ := protectedPagesApp(t, echoPageScript)
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:               "valid credentials",
+		Method:             http.MethodGet,
+		URL:                pageURL("/f/page"),
+		Headers:            map[string]string{"Authorization": basicAuth(pageUser, pagePassword)},
+		ExpectedStatus:     200,
+		ExpectedContent:    []string{`"trigger":"route"`, `"user":"alice"`},
+		NotExpectedContent: []string{pagePassword, `"authorization"`},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+			entries := executionLogsOf(t, app, "page")
+			if len(entries) != 1 {
+				t.Fatalf("execution logs = %d, want 1", len(entries))
+			}
+			payload := decryptedJSON(app, entries[0], "requestPayload")
+			if !strings.Contains(payload, `"user":"alice"`) {
+				t.Errorf("requestPayload = %s, want the signed-in name", payload)
+			}
+			if strings.Contains(payload, pagePassword) || strings.Contains(payload, `"authorization"`) {
+				t.Errorf("requestPayload carries the credentials: %s", payload)
+			}
+		},
+	}).Test(t)
+}
+
+// TestOpenPage_CarriesNoUser covers the page without accounts: credentials a
+// visitor sends anyway are ignored, and the envelope has no "user" at all.
+func TestOpenPage_CarriesNoUser(t *testing.T) {
+	app, dir, _ := pagesApp(t, echoPageScript)
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:               "an open page with credentials sent anyway",
+		Method:             http.MethodGet,
+		URL:                pageURL("/f/page"),
+		Headers:            map[string]string{"Authorization": basicAuth(pageUser, pagePassword)},
+		ExpectedStatus:     200,
+		ExpectedContent:    []string{`"trigger":"route"`},
+		NotExpectedContent: []string{`"user"`},
+	}).Test(t)
+}
+
+// TestInvoke_NeverCarriesAUser covers /invoke: a key reaches it, never an
+// account, and Basic credentials sent along change nothing in the envelope.
+func TestInvoke_NeverCarriesAUser(t *testing.T) {
+	app, dir, fn := protectedPagesApp(t, echoPageScript)
+	key := createTestAPIKey(t, app, "invoker", []string{fn.Id})
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:   "POST /invoke/page with Basic credentials",
+		Method: http.MethodPost,
+		URL:    "/invoke/page",
+		Headers: map[string]string{
+			"X-Api-Key":     key,
+			"Authorization": basicAuth(pageUser, pagePassword),
+		},
+		ExpectedStatus:     200,
+		ExpectedContent:    []string{`\"trigger\":\"http\"`},
+		NotExpectedContent: []string{`user`, pagePassword},
+	}).Test(t)
+}
+
+// TestProtectedPage_NewPasswordOnly covers a replacement seen from /f/: the old
+// password no longer signs in, the new one does.
+func TestProtectedPage_NewPasswordOnly(t *testing.T) {
+	app, dir, fn := protectedPagesApp(t, ranPageScript)
+	mustSetPageAccount(t, app, fn.Id, pageUser, "renewed")
+
+	for password, status := range map[string]int{pagePassword: 401, "renewed": 200} {
+		pagesScenario(app, dir, tests.ApiScenario{
+			Name:            "password " + password,
+			Method:          http.MethodGet,
+			URL:             pageURL("/f/page"),
+			Headers:         map[string]string{"Authorization": basicAuth(pageUser, password)},
+			ExpectedStatus:  status,
+			ExpectedContent: []string{map[int]string{401: authRequiredBody, 200: "page-ran"}[status]},
+		}).Test(t)
+	}
+}
+
+// TestProtectedPage_TakesNoSlot covers the order: a visitor who cannot sign in
+// is refused before a slot is at stake, so a full instance still answers 401.
+func TestProtectedPage_TakesNoSlot(t *testing.T) {
+	app, dir, _ := protectedPagesApp(t, ranPageScript)
+	for i := 0; i < cap(sem); i++ {
+		sem <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for i := 0; i < cap(sem); i++ {
+			<-sem
+		}
+	})
+
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:            "every slot taken, no credentials",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		ExpectedStatus:  401,
+		ExpectedContent: []string{authRequiredBody},
+	}).Test(t)
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:            "every slot taken, valid credentials",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		Headers:         map[string]string{"Authorization": basicAuth(pageUser, pagePassword)},
+		ExpectedStatus:  429,
+		ExpectedContent: []string{errTooBusy.Error()},
+	}).Test(t)
+}
+
+// TestProtectedPage_AbsentStaysAbsent covers the 404s: an account does not make
+// a page exist. A function with no route, a route switched off, a malformed
+// segment and an absent function answer 404 with valid credentials too, and no
+// challenge.
+func TestProtectedPage_AbsentStaysAbsent(t *testing.T) {
+	app, dir, _ := protectedPagesApp(t, ranPageScript)
+	private := saveTestFunction(t, app, dir, "private", ranPageScript, "")
+	mustSetPageAccount(t, app, private.Id, pageUser, pagePassword)
+	off := saveTestFunction(t, app, dir, "switched-off", ranPageScript, "")
+	createTestRouteTrigger(t, app, "public", off.Id, false)
+	mustSetPageAccount(t, app, off.Id, pageUser, pagePassword)
+
+	for _, segment := range []string{"private", "switched-off", "bad_name", "absent"} {
+		for _, header := range []string{"", basicAuth(pageUser, pagePassword)} {
+			headers := map[string]string{}
+			if header != "" {
+				headers["Authorization"] = header
+			}
+			pagesScenario(app, dir, tests.ApiScenario{
+				Name:            "/f/" + segment,
+				Method:          http.MethodGet,
+				URL:             pageURL("/f/" + segment),
+				Headers:         headers,
+				ExpectedStatus:  404,
+				ExpectedContent: []string{`{"error":"not found"}`},
+				AfterTestFunc: func(t testing.TB, _ *tests.TestApp, res *http.Response) {
+					if got := res.Header.Get("WWW-Authenticate"); got != "" {
+						t.Errorf("WWW-Authenticate = %q on a 404, want none", got)
+					}
+				},
+			}).Test(t)
+		}
+	}
+}
+
+// TestProtectedPage_HeadIsChallenged covers HEAD, which GET's route serves.
+func TestProtectedPage_HeadIsChallenged(t *testing.T) {
+	app, dir, fn := protectedPagesApp(t, ranPageScript)
+	pagesScenario(app, dir, tests.ApiScenario{
+		Name:   "HEAD by id without credentials",
+		Method: http.MethodHead,
+		URL:    pageURL("/f/" + fn.Id),
+		// The recorder keeps what a real server drops on HEAD.
+		ExpectedStatus:  401,
+		ExpectedContent: []string{authRequiredBody},
+		AfterTestFunc:   expectChallenge(fn.Id),
+	}).Test(t)
+}
+
+// TestShowcasePage_ProtectedStillAsks covers the demo mode: a showcase serves
+// its pages, and a protected one still asks.
+func TestShowcasePage_ProtectedStillAsks(t *testing.T) {
+	app, dir, _ := protectedPagesApp(t, ranPageScript)
+	showcasePagesScenario(app, dir, tests.ApiScenario{
+		Name:            "no credentials on a showcase",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		ExpectedStatus:  401,
+		ExpectedContent: []string{authRequiredBody},
+		AfterTestFunc:   expectChallenge("page"),
+	}).Test(t)
+	showcasePagesScenario(app, dir, tests.ApiScenario{
+		Name:            "valid credentials on a showcase",
+		Method:          http.MethodGet,
+		URL:             pageURL("/f/page"),
+		Headers:         map[string]string{"Authorization": basicAuth(pageUser, pagePassword)},
+		ExpectedStatus:  200,
+		ExpectedContent: []string{"page-ran"},
+	}).Test(t)
+}
+
+// TestDummyPasswordHash covers what makes an unknown name cost what a known one
+// does: a real bcrypt hash, at the cost of the stored ones.
+func TestDummyPasswordHash(t *testing.T) {
+	if cost, err := bcrypt.Cost(dummyPasswordHash()); err != nil || cost != bcrypt.DefaultCost {
+		t.Errorf("bcrypt.Cost(dummy) = %d, %v; want %d", cost, err, bcrypt.DefaultCost)
+	}
 }

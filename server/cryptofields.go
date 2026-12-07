@@ -38,10 +38,11 @@ import (
 // encryptedTextFields lists, per collection, the text columns sealed at rest.
 //
 // What is absent is as deliberate as what is here. A **hash** is never
-// encrypted — keyHash, the four *Hash of a grant, and the two blind indexes
-// below: a hash does not come back where a ciphertext would, and sealing one
-// would reopen a path by which the database and the master key together hand
-// out usable credentials. And env keeps its own hook and its own dedicated
+// encrypted — keyHash, the four *Hash of a grant, the passwordHash of a page
+// account, and the two blind indexes below: a hash does not come back where a
+// ciphertext would, and sealing one would reopen a path by which the database
+// and the master key together hand out usable credentials. And env keeps its
+// own hook and its own dedicated
 // route: it is already encrypted, and it must not be opened by the enrichment
 // below.
 //
@@ -55,6 +56,7 @@ var encryptedTextFields = map[string][]string{
 	faasboxAPIKeysCollection:      {"name", "keyPrefix"},
 	faasboxOAuthClientsCollection: {"name", "clientId"},
 	faasboxOAuthGrantsCollection:  {"redirectUri", "codeChallenge", "resource", "state"},
+	faasboxPageAccountsCollection: {"username"},
 }
 
 // blindIndexedColumn pairs an encrypted column with the one carrying its
@@ -96,7 +98,9 @@ var encryptedJSONFields = map[string][]string{
 // faasbox_oauth_grants is not among them, and that is not an oversight: the only
 // page that reads it asks for the identifier, the dates and the client name, and
 // nothing on the grant itself. Opening its columns for a response would buy
-// nothing and widen what a serialisation carries.
+// nothing and widen what a serialisation carries. faasbox_page_accounts is not
+// among them either: the editor reads the accounts of a page through the
+// management route, which renders them by accessor (pageaccounts.go).
 var enrichedCollections = []string{
 	faasboxFunctionsCollection,
 	faasboxTriggersCollection,

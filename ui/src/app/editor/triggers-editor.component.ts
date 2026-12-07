@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -14,6 +15,7 @@ import type { FaasboxTrigger } from '@/models/faasbox-trigger.model';
 import { TriggersService } from '@/editor/triggers.service';
 import { DEFAULT_SCHEDULE } from '@/editor/cron-presets';
 import { TriggerCardComponent, type TriggerRow } from '@/editor/trigger-card.component';
+import { PageAccountsComponent } from '@/editor/page-accounts.component';
 import { BROWSER_TIMEZONE } from '@/editor/timezone-select.component';
 import { errorText } from '@/editor/error-text';
 import type { SyncOutcome } from '@/editor/remote-change';
@@ -29,6 +31,11 @@ import { ZardIconComponent } from '@shared/components/icon';
  * on screen until Save, which reconciles the list with the database. Immediate
  * writes left a refused schedule displayed as if it had been accepted.
  *
+ * The accounts of the public page, under the cards, are the exception, and a
+ * component of their own (page-accounts.component.ts): they write at once, and
+ * Save does not cover them. This panel only mounts it and says whether a route
+ * is on screen.
+ *
  * Past the 300-line guideline, deliberately: the overshoot is the comments
  * carrying the save/switch constraints, and the helpers at the bottom read
  * nothing but a row. The next cut, if one is wanted, separates those helpers
@@ -37,7 +44,13 @@ import { ZardIconComponent } from '@shared/components/icon';
 @Component({
   selector: 'app-triggers-editor',
   standalone: true,
-  imports: [TriggerCardComponent, ZardAlertComponent, ZardButtonComponent, ZardIconComponent],
+  imports: [
+    TriggerCardComponent,
+    PageAccountsComponent,
+    ZardAlertComponent,
+    ZardButtonComponent,
+    ZardIconComponent,
+  ],
   template: `
     <div class="flex h-full flex-col overflow-y-auto p-4">
       @if (errorMessage()) {
@@ -84,6 +97,14 @@ import { ZardIconComponent } from '@shared/components/icon';
           }
         </div>
       }
+
+      <!-- Outside the loading branch, so reloading the triggers does not
+           rebuild it. It decides alone whether it shows. -->
+      <app-page-accounts
+        [functionId]="functionId()"
+        [hasRoute]="hasRoute()"
+        [demoMode]="demoMode()"
+      />
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -140,6 +161,10 @@ export class TriggersEditorComponent {
     () => !this.saving() && this.isDirty() && !this.demoMode(),
   );
 
+  /** A route on screen, saved or not: the accounts below protect its page. */
+  protected readonly hasRoute = computed(() => this.rows().some((row) => row.kind === 'route'));
+  private readonly pageAccounts = viewChild(PageAccountsComponent);
+
   constructor() {
     // Keyed on the id: renaming the open function moves no trigger, so the panel
     // has nothing to reload and no reason to drop what is on screen.
@@ -157,6 +182,7 @@ export class TriggersEditorComponent {
    */
   reload(): void {
     this.load(this.functionId());
+    this.pageAccounts()?.reload();
   }
 
   /**

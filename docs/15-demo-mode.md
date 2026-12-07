@@ -39,6 +39,8 @@ agents. What it stops:
 - **invocations**, by HTTP and from the editor's **Run** button alike;
 - **uploading and deleting files** in a function's folder: the folder is shown,
   the **Upload** and **Delete** buttons are disabled;
+- **adding, replacing and deleting the accounts** of a public page: the
+  **Page access** panel lists them, and its fields and buttons are disabled;
 - **cron triggers**: the scheduler is never armed, and nothing is filed as
   missed either;
 - **startup triggers**: they are not armed either, so nothing fires when the
@@ -60,8 +62,11 @@ does not serve it.
 [public route](05-triggers.md#public-route) answers on the pages host as it
 would on any instance, on a `GET` or a `HEAD`: the read-only rule below refuses
 every other method with a `403`, on `/f/` as anywhere else. The editor shows
-each route's address, clickable, and nothing that would change it. What a
-showcase changes is what a visit leaves behind.
+each route's address, clickable, and nothing that would change it. A page
+[protected by accounts](05-triggers.md#protecting-the-page-with-accounts) still
+asks its visitors to sign in: seed its accounts before turning the mode on, and
+publish the credentials alongside the page if visitors are meant to open it.
+What a showcase changes is what a visit leaves behind.
 
 ## What a visit leaves behind
 

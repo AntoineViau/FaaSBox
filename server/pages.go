@@ -3,11 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"fmt"
-	"log"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
 
 	"github.com/pocketbase/dbx"
@@ -36,77 +32,14 @@ import (
 // shared verb of invokeops.go, with the decisions that are this route's own:
 // how a segment resolves (routedFunction), what stdout must be, and — on a
 // showcase — that the run is not recorded.
-
-// pagesURLEnv names the origin the public pages are served on.
-const pagesURLEnv = "FAASBOX_PAGES_URL"
-
-// pagesConfig is where the public pages are served, derived once at startup.
-type pagesConfig struct {
-	// Origin is scheme://host, with the default port of the scheme removed. It
-	// is what the editor is told, to build the public URL of a function.
-	Origin string
-	// Host is the Host header a request to Origin carries.
-	Host string
-}
-
-// noPages is the configuration of an instance that serves no page.
-var noPages = pagesConfig{}
-
-// pagesConfigFromEnv reads FAASBOX_PAGES_URL. The error is the reason the pages
-// will not be served, worded for whoever reads the startup output. A showcase
-// reads it the same way: what it does with the pages is mountPages' business.
-func pagesConfigFromEnv() (pagesConfig, error) {
-	return parsePagesURL(os.Getenv(pagesURLEnv), os.Getenv(publicURLEnv))
-}
-
-// parsePagesURL turns the configured origin into a pages configuration, or
-// says why it cannot. publicRaw is FAASBOX_PUBLIC_URL, read for one check only:
-// the pages must not share the editor's host.
 //
-// The bare-origin rule is the shared one (parseBareOrigin). OAuth's rule on
-// http:// is not applied: the pages are not OAuth, and pages.localhost — the
-// natural host in development — is not a loopback name to isLoopbackHost.
-func parsePagesURL(raw, publicRaw string) (pagesConfig, error) {
-	u, err := parseBareOrigin(pagesURLEnv, raw)
-	if err != nil {
-		return noPages, err
-	}
-	host := withoutDefaultPort(u)
-
-	// Compared on the same normalisation, so https://x and https://x:443 are the
-	// one host they are. A FAASBOX_PUBLIC_URL that does not parse compares with
-	// nothing: OAuth says why at its own startup line.
-	if public, err := parseBareOrigin(publicURLEnv, publicRaw); err == nil &&
-		strings.EqualFold(host, withoutDefaultPort(public)) {
-		return noPages, fmt.Errorf(
-			"%s=%q has the host of %s; the pages need a host of their own, or a page could read the editor's session",
-			pagesURLEnv, strings.TrimSpace(raw), publicURLEnv)
-	}
-
-	return pagesConfig{Origin: u.Scheme + "://" + host, Host: host}, nil
-}
-
-// withoutDefaultPort returns the host of an origin, its port dropped when it is
-// the default of the scheme. A browser never sends https://x:443 as Host:
-// x:443, so a host kept in that form would match no request at all.
-func withoutDefaultPort(u *url.URL) string {
-	port := u.Port()
-	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
-		return strings.TrimSuffix(u.Host, ":"+port)
-	}
-	return u.Host
-}
-
-// reportPagesDisabled says at startup why no page is served. Standard logger,
-// for the reason reportOAuthDisabled gives.
-func reportPagesDisabled(reason error) {
-	log.Printf("faasbox: public pages are disabled — %v. /f/ answers 404.", reason)
-}
-
-// reportPagesEnabled says where they are.
-func reportPagesEnabled(cfg pagesConfig) {
-	log.Printf("faasbox: public pages are served on %s/f/{idOrName}", cfg.Origin)
-}
+// "Without a key" is not always "anyone": a function that carries accounts
+// (pageaccounts.go) asks a visitor for Basic Auth credentials, and only one who
+// signs in reaches it (pageauth.go).
+//
+// Where the pages are served — reading FAASBOX_PAGES_URL and saying so at
+// startup — is in pagesconfig.go: a configuration read once, apart from what
+// answers a request.
 
 // pageRoute is the pattern /f/ is registered on, and what the gate recognises.
 const pageRoute = "/f/{name}"
@@ -215,30 +148,70 @@ func routedFunction(app core.App, idOrName string) (*core.Record, error) {
 	return fn, nil
 }
 
-// pageHandler answers /f/{idOrName}: transport only, like invokeHandler. It
-// reads the body through the same bounds, builds the same envelope with
-// "trigger": "route", and writes the response the function described. path is
+// pageHandler answers /f/{idOrName}: transport only, like invokeHandler. path is
 // routedInvocation, recorded or not as mountPages decided.
+//
+// **The page is resolved and the visitor checked first**, before the body is
+// read and a slot taken: an absent page answers 404, a protected one a fixed
+// 401 to whoever cannot sign in — nothing run, recorded or logged. The function
+// is then invoked by its **id**: the page signed in to is the one that runs,
+// even if a rename hands the segment to another function in between. A route
+// turned off in between answers 404, from the second resolution, as intended.
 func pageHandler(e *core.RequestEvent, functionsDir string, path invocationPath) error {
+	segment := e.Request.PathValue("name")
+	page, err := resolvePage(e.App, path, segment)
+	if err != nil {
+		return answerPageFailure(e, invokeOutcome{}, err)
+	}
+
+	user, pass, ok := e.Request.BasicAuth()
+	visitor, err := authenticatePageVisitor(e.App, page.Id, user, pass, ok)
+	if errors.Is(err, errPageAuthRequired) {
+		// realm is the segment as asked — a validName needs no escaping — and
+		// one per page keeps a browser's credentials of two pages apart.
+		e.Response.Header().Set("WWW-Authenticate", `Basic realm="`+segment+`", charset="UTF-8"`)
+		return e.JSON(http.StatusUnauthorized, map[string]string{"error": errPageAuthRequired.Error()})
+	}
+	if err != nil {
+		e.App.Logger().Error("faasbox route: failed to read the accounts of a page",
+			"functionId", page.Id, "error", err)
+		return answerPageFailure(e, invokeOutcome{}, errResolveFailed)
+	}
+
 	body, refused := readInvocationBody(e.Request)
 	if refused != nil {
 		return e.JSON(refused.status, map[string]string{"error": refused.message})
 	}
 
 	outcome, err := invokeFunction(e.Request.Context(), e.App, functionsDir, path,
-		e.Request.PathValue("name"), newHTTPInput(e.Request, body, triggerRoute))
+		page.Id, newHTTPInput(e.Request, body, triggerRoute, visitor))
 	if err != nil {
 		return answerPageFailure(e, outcome, err)
 	}
 
-	page, ok := outcome.Result.(*pageResponse)
+	response, ok := outcome.Result.(*pageResponse)
 	if !ok {
 		// decodeResponseEnvelope is the only decoder of this path; reaching here
 		// means the wiring above changed, and the visitor is owed a blank 500.
 		e.App.Logger().Error("faasbox route: decoded result is not a page", "function", outcome.Function)
 		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "function failed"})
 	}
-	return writePageResponse(e.Response, page)
+	return writePageResponse(e.Response, response)
+}
+
+// resolvePage is pageHandler's first resolution, by the path's own rule: a
+// malformed segment or an absent page (both 404), or a failure of ours, logged.
+func resolvePage(app core.App, path invocationPath, segment string) (*core.Record, error) {
+	if !validName.MatchString(segment) || len(segment) > 64 {
+		return nil, errInvalidFunctionName
+	}
+	page, err := path.resolve(app, segment)
+	var notFound *errNotFound
+	if err != nil && !errors.As(err, &notFound) {
+		app.Logger().Error("faasbox route: failed to resolve the page", "segment", segment, "error", err)
+		return nil, errResolveFailed
+	}
+	return page, err
 }
 
 // answerPageFailure turns a refused or failed /f/ request into its response.

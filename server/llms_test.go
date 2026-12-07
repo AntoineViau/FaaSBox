@@ -91,6 +91,11 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME",
 				"DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME",
 				"--data-binary", "&overwrite=1", "reserved name", "nothing backs them up",
+				// and the three on the accounts of its public page
+				"GET    /api/faasbox/functions/{idOrName}/page-accounts",
+				"PUT    /api/faasbox/functions/{idOrName}/page-accounts",
+				"DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME",
+				"401", "never read back", "opens the page to anyone again", `as "user"`,
 				// the traps, said since nothing applies them in code here
 				"PUT the whole object back",
 				`"plainEnv" sent as an empty object deletes`,

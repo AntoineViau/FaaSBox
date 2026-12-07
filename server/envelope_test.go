@@ -59,7 +59,7 @@ func TestNewHTTPInput_CarriesTheWholeCall(t *testing.T) {
 	r.Header.Set("Stripe-Signature", "t=1756290000,v1=8f3a")
 	r.Header.Set("Content-Type", "application/json")
 
-	in := newHTTPInput(r, body, triggerHTTP)
+	in := newHTTPInput(r, body, triggerHTTP, "")
 	if in.Trigger != triggerHTTP {
 		t.Errorf("trigger recorded = %q, want %q", in.Trigger, triggerHTTP)
 	}
@@ -108,7 +108,7 @@ func TestNewHTTPInput_DropsWhatAuthenticatesTheCaller(t *testing.T) {
 	r.Header.Set("Proxy-Authorization", "Basic secret")
 	r.Header.Set("X-Kept", "visible")
 
-	in := newHTTPInput(r, nil, triggerHTTP)
+	in := newHTTPInput(r, nil, triggerHTTP, "")
 	headers := envelopeStrings(t, decodeEnvelope(t, in), "headers")
 
 	for _, denied := range []string{"x-api-key", "authorization", "cookie", "proxy-authorization"} {
@@ -124,6 +124,28 @@ func TestNewHTTPInput_DropsWhatAuthenticatesTheCaller(t *testing.T) {
 	}
 }
 
+// TestNewHTTPInput_CarriesTheSignedInName covers "user": present with the name
+// a caller hands over — a visitor who signed in to a protected page — and absent
+// from the envelope altogether otherwise, not merely empty.
+func TestNewHTTPInput_CarriesTheSignedInName(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/f/page", nil)
+	r.SetBasicAuth("alice", "s3cret")
+
+	signedIn := newHTTPInput(r, nil, triggerRoute, "alice")
+	if got := decodeEnvelope(t, signedIn)["user"]; got != "alice" {
+		t.Errorf("user = %v, want %q", got, "alice")
+	}
+	if strings.Contains(signedIn.Envelope, "s3cret") {
+		t.Errorf("the password reached the envelope: %s", signedIn.Envelope)
+	}
+
+	for _, trigger := range []string{triggerRoute, triggerHTTP} {
+		if _, present := decodeEnvelope(t, newHTTPInput(r, nil, trigger, ""))["user"]; present {
+			t.Errorf("%s envelope without a signed-in name carries a user field", trigger)
+		}
+	}
+}
+
 // TestNewHTTPInput_JoinsRepeatedValues pins the rendering of a name given more
 // than once, on both flat objects: one value, comma-joined, in the order
 // received. That is HTTP's own semantics, and it is what keeps a function from
@@ -133,7 +155,7 @@ func TestNewHTTPInput_JoinsRepeatedValues(t *testing.T) {
 	r.Header.Add("X-Custom", "A")
 	r.Header.Add("x-custom", "B")
 
-	envelope := decodeEnvelope(t, newHTTPInput(r, nil, triggerHTTP))
+	envelope := decodeEnvelope(t, newHTTPInput(r, nil, triggerHTTP, ""))
 
 	if got := envelopeStrings(t, envelope, "headers")["x-custom"]; got != "A, B" {
 		t.Errorf("headers[x-custom] = %q, want %q", got, "A, B")
@@ -148,7 +170,7 @@ func TestNewHTTPInput_JoinsRepeatedValues(t *testing.T) {
 // wrote — and a URL with no query string still carries the field, empty.
 func TestNewHTTPInput_EmptyBodyAndQuery(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/invoke/echo", nil)
-	envelope := decodeEnvelope(t, newHTTPInput(r, nil, triggerHTTP))
+	envelope := decodeEnvelope(t, newHTTPInput(r, nil, triggerHTTP, ""))
 
 	if got := envelope["body"]; got != "" {
 		t.Errorf("body = %v, want the empty string", got)

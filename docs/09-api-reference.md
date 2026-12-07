@@ -372,6 +372,9 @@ The endpoint is **stateless**: every request carries its own authorization, and 
     | `read_function_file` | `GET .../files/content`, text only |
     | `write_function_file` | `PUT .../files/content`, content as text or base64 |
     | `delete_function_file` | `DELETE .../files/content` |
+    | `list_page_accounts` | `GET /api/faasbox/functions/{idOrName}/page-accounts` |
+    | `set_page_account` | `PUT .../page-accounts` |
+    | `delete_page_account` | `DELETE .../page-accounts?username=` |
 
     Each one calls the same code its route calls, so the refusals above are the refusals a tool reports — they arrive as a tool error the agent can read and act on, rather than as an HTTP status. A refused name, a refused field, an invalid cron expression and a scope refusal therefore reach the agent **word for word**. A failure on the server's side does not: it is written to the server log and the agent is told only that the call failed, exactly as the matching route answers `500` with a fixed wording.
 
@@ -708,6 +711,7 @@ whatever the endpoint:
 
 That covers `POST /invoke/{idOrName}`, the whole of [Manage Functions](#3-manage-functions),
 uploading and deleting a [function's files](#10-read-upload-and-delete-a-functions-files),
+adding, replacing and deleting the [accounts of a public page](#16-protect-a-public-page),
 [Create an API key](#7-create-api-key), `/mcp`, and PocketBase's own
 collections API — the admin at `/_/` reads normally and writes nothing.
 
@@ -731,7 +735,8 @@ instance, and none can call it: every MCP message is a `POST`.
 other methods fall with the rest. It runs code on a `GET`, and that is the one
 read a demo cannot leave as it is: on an ordinary instance the run writes an
 entry carrying the visitor's request. On a demo it writes nothing — the run is
-not recorded, and the history stays as it was seeded.
+not recorded, and the history stays as it was seeded. A page protected by
+accounts still asks for them.
 
 Nothing else changes: no collection gains an access rule, and the session a
 visitor opens is an ordinary superuser session.
@@ -761,19 +766,20 @@ It is not a field of [Instance Mode](#12-instance-mode) on purpose: that endpoin
 ## 14. Public Route
 **Endpoint**: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}` — **on the pages host only**
 
-**No Authentication Required.**
+**No API key.** A function carrying [accounts](#16-protect-a-public-page) asks for HTTP Basic credentials (RFC 7617); one carrying none asks for nothing.
 
-Runs a function that a trigger of kind `"route"` publishes, for anyone who asks, and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side.
+Runs a function that a trigger of kind `"route"` publishes, for anyone who asks — or, on a protected page, for anyone who signs in — and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side.
 
 - **Where**: only on the host [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) names, compared with the `Host` header as received. On that host nothing else answers — not the Editor, not `/api/`, not the admin, all `404`. On every other host, `/f/` answers `404` and runs nothing. Without the variable, no function is served: `/f/` answers `404` on every host and every method. A [demo instance](#what-a-demo-instance-refuses) serves it too, on `GET` and `HEAD`: the other methods answer `403` there, and no run is recorded in the execution history.
 - **Path Parameter**: `{idOrName}`, resolved by the [same rule](#which-one-the-segment-designates) as everywhere else.
 - **Request Body**: same rules as [Invoke a Function](#1-invoke-a-function) — valid UTF-8, `FAASBOX_MAX_BODY_SIZE` at most, `400` and `413` otherwise.
-- **What the function receives**: the same envelope as `/invoke`, with `"trigger": "route"`, the method used, and `path` set to `/f/{idOrName}`. `x-api-key`, `authorization`, `cookie` and `proxy-authorization` are removed.
+- **What the function receives**: the same envelope as `/invoke`, with `"trigger": "route"`, the method used, and `path` set to `/f/{idOrName}`. `x-api-key`, `authorization`, `cookie` and `proxy-authorization` are removed. On a protected page, `"user"` carries the name the visitor signed in with; the password never enters.
 - **Response**: what the function's [response envelope](03-writing-functions.md#serving-a-public-page) says — its status, its headers, its body as is. `Content-Length` is computed by the server. No `content-type` means `text/plain; charset=utf-8`.
 - **`OPTIONS`** never reaches the function: the server's CORS layer answers a preflight with `204` itself. A response to a request carrying `Origin` gets `Access-Control-Allow-Origin: *`, which the function's own `headers` may override.
 - **Error Codes** — every body is fixed or names one of the server's own rules, never what the function wrote:
     - `400`: The request body is not valid UTF-8.
-    - `404`: `{"error":"not found"}` — no such function, no **active** route on it, or a malformed segment. The three are indistinguishable on purpose, and none of them is logged.
+    - `401`: `{"error":"authentication required"}` with `WWW-Authenticate: Basic realm="{idOrName}", charset="UTF-8"` — the page is protected, and the request carried no credentials, malformed ones, an unknown name or a wrong password. The four are indistinguishable on purpose. The function does not run, no execution slot is taken, and nothing is logged. Nothing limits the number of attempts.
+    - `404`: `{"error":"not found"}` — no such function, no **active** route on it, or a malformed segment. The three are indistinguishable on purpose, and none of them is logged. A protected page that does not exist answers `404` too, before any credential is weighed.
     - `413`: Request body too large.
     - `429`: Every execution slot is taken. `/f/` shares them with `/invoke` and the triggers (`FAASBOX_MAX_CONCURRENCY`).
     - `500`: `{"error":"function failed"}` — the function threw, exited non-zero, or its dependencies could not be installed.
@@ -784,6 +790,7 @@ Every request that reaches a function is recorded in the [execution logs](07-exe
 
 ```bash
 curl -i https://pages.example.com/f/hello?name=Ada
+curl -i -u alice:s3cret https://pages.example.com/f/dashboard
 ```
 
 ---
@@ -795,7 +802,7 @@ curl -i https://pages.example.com/f/hello?name=Ada
 
 The guide an AI agent reads when it holds an API key but no MCP client — see [Without MCP](13-ai-agents.md#without-mcp-a-key-and-llmstxt). Markdown, served as `text/plain; charset=utf-8`, opening on the instance's title and a quoted summary, as the [llms.txt](https://llmstxt.org) proposal lays out.
 
-- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the four on a function's files (sections 9 and 10), the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
+- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the four on a function's files (sections 9 and 10), the three on the accounts of its page (section 16), the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
 - **What it leaves out**: the server version, which is not public (see [Instance Version](#13-instance-version)), and any address taken from the request. Its paths are relative to wherever it was fetched from.
 - **Composed once, at startup**: it follows the version of the server answering, and the instance name and the pages host the server was started with.
 - **Where**: on every host but the pages host, which serves `/f/` and nothing else. A demo instance serves it too; nothing it describes can be written there.
@@ -806,8 +813,56 @@ curl https://your-instance/llms.txt
 
 ---
 
+## 16. Protect a Public Page
+**Endpoints**:
+
+- `GET /api/faasbox/functions/{idOrName}/page-accounts`
+- `PUT /api/faasbox/functions/{idOrName}/page-accounts`
+- `DELETE /api/faasbox/functions/{idOrName}/page-accounts?username={name}`
+
+**Authentication**: an API key carrying `canManage`, or a superuser session — the same as [Manage Functions](#3-manage-functions), scope included: a key restricted to some functions manages the accounts of those, and is refused `403` on the others.
+
+The accounts of a function decide who may open its [public route](#14-public-route). A function carrying at least one asks every visitor for a username and a password; one carrying none serves its page to anyone. They are written one at a time — a `PUT` adds or replaces one account, a `DELETE` removes one — and nothing replaces the whole set, so a client that does not know every account cannot erase them by accident. They are not part of the function the management routes publish: a `PUT` on the function leaves them alone.
+
+The username travels in the body or in the query, never in the path. In the query of a `DELETE`, percent-encode it — `encodeURIComponent` in a browser, `--data-urlencode` with `curl -G` —: a raw `;`, `&` or `+` changes what the server reads, and a name may carry any of them. It cannot be empty, contain `:` or a control character, or be longer than 255 bytes; anything else is accepted — a space, an accent, an `@`. The password cannot be empty or longer than 72 bytes, and has no minimum length. It is stored as a hash, and **no route ever returns it**: a password that is lost is replaced, never read back.
+
+- **List** — `GET`, answers `200`, sorted by username:
+    ```json
+    {
+      "accounts": [{ "username": "alice", "created": "2026-12-07T10:00:00Z", "updated": "2026-12-07T10:00:00Z" }],
+      "count": 1
+    }
+    ```
+    An empty list is a page open to anyone (as long as a route is active).
+- **Add or replace** — `PUT`, body `{"username": "alice", "password": "..."}`. Answers `201` with the account when the name is new, `200` when it existed and its password was replaced.
+- **Delete** — `DELETE ?username=alice`, answers `204`. Deleting the **last** account opens the page to anyone who has its address again.
+
+What a function protected this way receives, and what a visitor sees, are in [Public Route](#14-public-route).
+
+| Code | Body | When |
+|---|---|---|
+| `200` | the account, or the list | a password replaced, or a listing |
+| `201` | the account | a new account |
+| `204` | — | an account deleted |
+| `400` | `{"error":"Invalid JSON body"}` | the `PUT` body cannot be read |
+| `400` | `{"error":"invalid username"}` | the name breaks the rule above |
+| `400` | `{"error":"invalid password"}` | the password is empty or longer than 72 bytes |
+| `400` | `{"error":"missing username"}` | `DELETE` without `username` |
+| `403` | — | the key lacks `canManage`, or its scope does not reach the function |
+| `404` | `{"error":"Function not found"}` | no such function |
+| `404` | `{"error":"account not found"}` | no account of that name on the function |
+
+```bash
+curl -X PUT https://your-instance/api/faasbox/functions/dashboard/page-accounts \
+  -H "X-API-Key: fbx_..." -d '{"username":"alice","password":"s3cret"}'
+curl -X DELETE "https://your-instance/api/faasbox/functions/dashboard/page-accounts?username=alice" \
+  -H "X-API-Key: fbx_..."
+```
+
+---
+
 ## Internal Collections API
-Since FaaSBox is built on PocketBase, you can also use the standard PocketBase Web APIs to manage the collections (`faasbox_api_keys`, `faasbox_triggers`, `faasbox_logs`, `faasbox_functions`, and — on an instance that publishes its address — `faasbox_oauth_clients` and `faasbox_oauth_grants`).
+Since FaaSBox is built on PocketBase, you can also use the standard PocketBase Web APIs to manage the collections (`faasbox_api_keys`, `faasbox_triggers`, `faasbox_logs`, `faasbox_functions`, `faasbox_page_accounts`, and — on an instance that publishes its address — `faasbox_oauth_clients` and `faasbox_oauth_grants`).
 
 Refer to the [PocketBase API Documentation](https://pocketbase.io/docs/api-records/) for details on listing, creating, and updating records in these collections. **Note**: these collections have `nil` API rules, so **only a superuser reaches them** — and a superuser token is full power over the instance: dropping collections, reading every secret in clear, changing the password.
 

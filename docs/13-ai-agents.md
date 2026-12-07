@@ -160,7 +160,7 @@ Revoking an agent does not touch your API keys, and revoking a key does not touc
 
 ## What the Agent Gets
 
-Eleven tools, one per verb the API already publishes — seven on functions, four on their folders:
+Fourteen tools, one per verb the API already publishes — seven on functions, four on their folders, three on the accounts of their public pages:
 
 | Tool | What it does |
 |---|---|
@@ -175,10 +175,15 @@ Eleven tools, one per verb the API already publishes — seven on functions, fou
 | `read_function_file` | Reads a text file of that folder. |
 | `write_function_file` | Puts a file at the root of that folder — text, or base64 for anything else. |
 | `delete_function_file` | Deletes a file at the root of that folder. |
+| `list_page_accounts` | Lists the accounts that protect a function's public page — names and dates, never a password. |
+| `set_page_account` | Adds an account to that page, or replaces the password of an existing name. |
+| `delete_page_account` | Deletes an account; the last one gone, the page is open to anyone again. |
 
 Every tool goes through the same code path as its HTTP route, so what an agent may do is exactly what the key may do, refusals included.
 
 The four file tools let an agent hand a function what it needs to read — a CSV, a prepared database — exactly as the editor's [Files tab](03-writing-functions.md#putting-files-there) does, under the same rules: the root of the folder only, the managed names refused, and a file that lives on the instance's disk and nowhere else. Two differences come from the agent itself. A binary file is not sent back to it: the refusal points it at writing a function that opens the file and returns JSON, or at the download endpoint with a key. And a file it writes travels inside the message, as base64 when it is not text, so it stops around 24 MB; a larger one goes through the upload endpoint.
+
+The three account tools protect a [public page](05-triggers.md#protecting-the-page-with-accounts) the agent published, or one you did. Their descriptions carry what an agent has to know before it calls. A password is written once and **never read back**, by the agent or by you: it uses one you gave it, or generates one and **gives it to you** — ask for it if it does not. Writing a name that exists replaces its password. Deleting the last account opens the page again, so it asks first. And the function then reads who signed in from `"user"` in its envelope.
 
 On top of that, the session receives **instructions** at connect time: the execution contract (the [call envelope](03-writing-functions.md#the-input-envelope) on `stdin`, JSON result on `stdout`, diagnostics on `stderr`), the naming rule, the size caps, the fact that dependencies install in the background, the three kinds of trigger — a cron expression, a startup delay, or a public route — and what a write replaces. They close on where this instance serves its public pages, so an agent that publishes a function can give you its address — or on the fact that it serves none, so it does not hand out one that answers `404`. They also open on the thing an agent gets wrong on its own: a separate subprocess per invocation is not a stateless one, because every function has [a folder of its own on disk](03-writing-functions.md#writing-to-it-yourself) that `bun:sqlite` turns into a local database — with the three limits that come with it, which the instructions state too. You do not have to paste any of it into your agent.
 
@@ -205,7 +210,7 @@ The MCP server is exactly as wide as a `canManage` key with an open scope, no wi
 
 - **It cannot create API keys.** `POST /api/faasbox/keys` stays superuser-only, so an agent cannot forge itself a better key.
 - **It cannot read your secrets back.** It writes environment variables, it never reads them — that endpoint stays superuser-only too.
-- **It cannot reach the PocketBase admin, your collections, or anything outside `faasbox_functions`, the history of those functions and their folders on disk.**
+- **It cannot reach the PocketBase admin, your collections, or anything outside `faasbox_functions`, the history of those functions, their folders on disk and the accounts of their pages.**
 
 ## Troubleshooting
 
