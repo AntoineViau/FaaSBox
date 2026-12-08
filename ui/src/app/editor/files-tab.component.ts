@@ -70,7 +70,11 @@ import { ZardIconComponent } from '@shared/components/icon';
                   [zType]="entry.dir ? 'folder' : 'file'"
                   class="h-3.5 w-3.5 shrink-0 text-muted-foreground"
                 />
-                <span class="flex-1 truncate font-mono">{{ entry.name }}</span>
+                <span
+                  class="flex-1 truncate font-mono underline-offset-2"
+                  [class.underline]="entry.dir"
+                  >{{ entry.name }}</span
+                >
                 <span class="shrink-0 text-muted-foreground">
                   {{ entry.dir ? entryCount(entry) : formatSize(entry.size) }}
                 </span>

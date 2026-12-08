@@ -346,7 +346,7 @@ Every function has a folder of its own on the server. FaaSBox writes into it: `i
 
 The **Files** tab of the editor browses that folder as it is on disk right now. That is its whole point: the other tabs show what the database holds, this one shows what the machine actually has. It is where you look when an install behaved strangely, when you want to know which version of a package really landed, or when you want to read a file out of `node_modules` without opening a shell in the container — which, on an ephemeral host, you may not be able to do at all.
 
-Navigation is what you expect: the current path is shown at the top, a button goes back to the parent folder, and each level lists its folders first and its files after, both by name. A folder line carries how many entries it holds, `node_modules` included — a number worth knowing before you click into it. Clicking a file shows it on the right, with a **Download** button.
+Navigation is what you expect: the current path is shown at the top, a button goes back to the parent folder, and each level lists its folders first and its files after, both by name. A folder's name is underlined, like a link, and its line carries how many entries it holds, `node_modules` included — a number worth knowing before you click into it. Clicking a file shows it on the right, with a **Download** button.
 
 Two files are shown differently:
 
