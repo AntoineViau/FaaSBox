@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/logger"
@@ -1192,4 +1193,86 @@ func TestDummyPasswordHash(t *testing.T) {
 	if cost, err := bcrypt.Cost(dummyPasswordHash()); err != nil || cost != bcrypt.DefaultCost {
 		t.Errorf("bcrypt.Cost(dummy) = %d, %v; want %d", cost, err, bcrypt.DefaultCost)
 	}
+}
+
+// TestRouteTrigger_OnePerFunction covers the rule that a function has one route
+// at most, on every road a trigger is written by: a direct save, a rewrite of
+// the route itself, and the management PUT that replaces the set.
+func TestRouteTrigger_OnePerFunction(t *testing.T) {
+	app, dir, fn := pagesApp(t, ranPageScript)
+	col, err := app.FindCollectionByNameOrId(faasboxTriggersCollection)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("a second route is refused, active or not", func(t *testing.T) {
+		for _, active := range []bool{true, false} {
+			second := core.NewRecord(col)
+			second.Set("name", "second")
+			second.Set("kind", "route")
+			second.Set("function", fn.Id)
+			second.Set("active", active)
+			err := app.Save(second)
+			if err == nil || !strings.Contains(err.Error(), "one public route at most") {
+				t.Errorf("active=%v: second route saved, err = %v", active, err)
+			}
+		}
+	})
+
+	t.Run("the route itself can be rewritten", func(t *testing.T) {
+		route, err := app.FindFirstRecordByFilter(faasboxTriggersCollection, "function = {:id} && kind = 'route'",
+			map[string]any{"id": fn.Id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		route.Set("active", false)
+		if err := app.Save(route); err != nil {
+			t.Errorf("toggling the route was refused: %v", err)
+		}
+	})
+
+	t.Run("another function has its own", func(t *testing.T) {
+		other := saveTestFunction(t, app, dir, "other", ranPageScript, "")
+		createTestRouteTrigger(t, app, "public", other.Id, true)
+	})
+
+	s := manageScenario(app, dir, tests.ApiScenario{
+		Name:            "a PUT carrying two routes is refused, nothing written",
+		Method:          http.MethodPut,
+		URL:             "/api/faasbox/functions/page",
+		Body:            strings.NewReader(`{"script":"x","triggers":[{"name":"a","kind":"route"},{"name":"b","kind":"route"}]}`),
+		Headers:         superuserHeader,
+		ExpectedStatus:  400,
+		ExpectedContent: []string{"one public route at most"},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+			// The function and its triggers are written together or not at all:
+			// the script is the fixture's, and the one route is still "public".
+			stored, err := app.FindRecordById(faasboxFunctionsCollection, fn.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := functionScript(app, stored); got != ranPageScript {
+				t.Errorf("script = %q after a refused PUT, want the fixture's", got)
+			}
+			triggers, err := app.FindAllRecords(faasboxTriggersCollection, dbx.HashExp{"function": fn.Id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(triggers) != 1 || triggerName(app, triggers[0]) != "public" {
+				t.Errorf("triggers after a refused PUT = %d, want the one \"public\" route", len(triggers))
+			}
+		},
+	})
+	s.Test(t)
+
+	s = manageScenario(app, dir, tests.ApiScenario{
+		Name:            "a PUT moving the route to another trigger passes",
+		Method:          http.MethodPut,
+		URL:             "/api/faasbox/functions/page",
+		Body:            strings.NewReader(`{"script":"x","triggers":[{"name":"moved","kind":"route"}]}`),
+		Headers:         superuserHeader,
+		ExpectedStatus:  200,
+		ExpectedContent: []string{`"name":"moved"`},
+	})
+	s.Test(t)
 }

@@ -1,12 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  effect,
-  inject,
-  input,
-  model,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import type { FaasboxLog } from '@/models/faasbox-log.model';
@@ -20,33 +12,19 @@ import { ZardIconComponent } from '@shared/components/icon';
   imports: [ZardButtonComponent, ZardIconComponent],
   template: `
     <div class="flex h-full flex-col">
-      <!-- Toolbar -->
+      <!-- Toolbar. The tab names the panel, so the bar says how many runs. -->
       <div class="flex items-center gap-2 border-b border-border px-3 py-1.5">
-        <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-          >Logs</span
-        >
-        <span class="rounded-full bg-muted px-1.5 text-xs text-muted-foreground">{{
-          logs().length
-        }}</span>
+        <span class="text-xs text-muted-foreground">
+          {{ logs().length }} {{ logs().length === 1 ? 'run' : 'runs' }}, most recent first
+        </span>
         <div class="flex-1"></div>
-        <button z-button zType="ghost" zSize="sm" (click)="reload()">
+        <button z-button zType="ghost" zSize="sm" aria-label="Reload the logs" (click)="reload()">
           <z-icon zType="refresh-cw" class="h-3.5 w-3.5" />
-        </button>
-        <button
-          z-button
-          zType="ghost"
-          zSize="sm"
-          [attr.aria-expanded]="open()"
-          [attr.aria-label]="open() ? 'Hide logs' : 'Show logs'"
-          [title]="open() ? 'Hide logs' : 'Show logs'"
-          (click)="open.set(!open())"
-        >
-          <z-icon [zType]="open() ? 'chevron-down' : 'chevron-up'" class="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <!-- Log list. Folded, the bar alone stays, count included. -->
-      <div class="flex-1 overflow-y-auto" [hidden]="!open()">
+      <!-- Log list. -->
+      <div class="flex-1 overflow-y-auto">
         @if (isLoading()) {
           <div class="flex items-center justify-center py-4">
             <z-icon zType="loader-circle" class="h-4 w-4 animate-spin text-muted-foreground" />
@@ -124,14 +102,19 @@ import { ZardIconComponent } from '@shared/components/icon';
       </div>
     </div>
   `,
+  // A tab panel of its own: the host fills it, so the list scrolls inside.
+  styles: `
+    :host {
+      display: block;
+      height: 100%;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LogViewerComponent {
   private readonly logsService = inject(LogsService);
 
   readonly functionId = input.required<string>();
-  /** Unfolded or folded onto its bar. Two-way, since the editor sizes the panel from it. */
-  readonly open = model(true);
 
   protected readonly logs = signal<FaasboxLog[]>([]);
   protected readonly isLoading = signal(false);

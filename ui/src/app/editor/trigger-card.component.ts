@@ -78,47 +78,107 @@ const KINDS: readonly { kind: TriggerRow['kind']; label: string }[] = [
     ZardInputDirective,
   ],
   template: `
-    <div class="mb-3 rounded-lg border border-border p-3">
-      <div class="flex items-start gap-3">
-        <!-- min-w-0 below md: without it the column cannot shrink under the
-             width of the cron help diagram, which then widens the whole card
-             past a phone screen instead of scrolling inside its own box. -->
-        <div class="flex-1 space-y-2 max-md:min-w-0">
-          <!-- Name -->
-          <div>
-            <label class="mb-1 block text-xs text-muted-foreground">Name</label>
+      <!-- No box: the panel gives each trigger a block of colour. -->
+      <div class="p-3">
+        <!-- A block, not a flex row: it shrinks with the card on a phone, so the
+             cron help diagram scrolls inside its own box instead of widening it. -->
+        <div class="space-y-2">
+          <!-- One line: the name — its placeholder stands for a label —, what
+               the trigger is, whether it is active, and its deletion. -->
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <input
               z-input
               type="text"
-              class="h-8 text-sm"
+              class="h-8 w-56 text-sm max-md:w-full"
+              placeholder="Name this trigger"
+              aria-label="Name"
+              [zStatus]="invalid().has('name') ? 'error' : undefined"
+              [attr.aria-invalid]="invalid().has('name') || null"
               [value]="row().name"
               [disabled]="demoMode()"
               (input)="rowChange.emit({ name: $any($event.target).value })"
             />
+
+            <!-- What this trigger is. The route option says on its face why it is
+                 off — no pages served, or another trigger already the route: a
+                 title alone would not show on a touch screen. -->
+            <div class="flex flex-wrap gap-x-4 gap-y-1" role="radiogroup" aria-label="Kind">
+              @for (option of KINDS; track option.kind) {
+                <label class="flex w-fit cursor-pointer items-center gap-1.5">
+                  <input
+                    type="radio"
+                    [name]="'kind-' + row().key"
+                    [checked]="row().kind === option.kind"
+                    [disabled]="demoMode() || (option.kind === 'route' && routeOff())"
+                    (change)="onKind(option.kind)"
+                    class="h-4 w-4 accent-primary"
+                  />
+                  <span class="text-xs text-muted-foreground">
+                    {{ option.label }}
+                    @if (option.kind === 'route' && !pagesUrl()) {
+                      (off: no public pages on this server)
+                    } @else if (option.kind === 'route' && routeOff()) {
+                      (another trigger is the route)
+                    }
+                  </span>
+                </label>
+              }
+            </div>
+
+            <label class="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                [checked]="row().active"
+                [disabled]="demoMode()"
+                (change)="rowChange.emit({ active: $any($event.target).checked })"
+                class="h-4 w-4 accent-primary"
+              />
+              <span class="text-xs text-muted-foreground">Active</span>
+            </label>
+            <!-- Save and Cancel belong to this trigger and show only while it
+                 differs from what is stored — added, or edited. -->
+            <div class="ml-auto flex items-center gap-2">
+              @if (dirty()) {
+                <button
+                  z-button
+                  zType="default"
+                  zSize="sm"
+                  [disabled]="saving() || demoMode()"
+                  (click)="save.emit()"
+                >
+                  {{ saving() ? 'Saving...' : 'Save' }}
+                </button>
+                <button
+                  z-button
+                  zType="outline"
+                  zSize="sm"
+                  [disabled]="saving()"
+                  (click)="cancel.emit()"
+                >
+                  Cancel
+                </button>
+              }
+              <!-- The hint goes on the wrapper: a disabled button gets no hover
+                   event, so a title placed on it would never show. -->
+              <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
+                <button
+                  z-button
+                  zType="ghost"
+                  zSize="icon"
+                  class="h-7 w-7"
+                  aria-label="Delete this trigger"
+                  [disabled]="demoMode() || saving()"
+                  (click)="removeRow.emit()"
+                >
+                  <z-icon zType="trash" class="h-3.5 w-3.5 text-destructive" />
+                </button>
+              </span>
+            </div>
           </div>
 
-          <!-- What this trigger is. The route option says on its face why it is
-               off: a title alone would not show on a touch screen. -->
-          <div class="flex flex-wrap gap-x-4 gap-y-1" role="radiogroup" aria-label="Kind">
-            @for (option of KINDS; track option.kind) {
-              <label class="flex w-fit cursor-pointer items-center gap-1.5">
-                <input
-                  type="radio"
-                  [name]="'kind-' + row().key"
-                  [checked]="row().kind === option.kind"
-                  [disabled]="demoMode() || (option.kind === 'route' && !pagesUrl())"
-                  (change)="onKind(option.kind)"
-                  class="h-4 w-4 accent-primary"
-                />
-                <span class="text-xs text-muted-foreground">
-                  {{ option.label }}
-                  @if (option.kind === 'route' && !pagesUrl()) {
-                    (off: no public pages on this server)
-                  }
-                </span>
-              </label>
-            }
-          </div>
+          @if (error()) {
+            <p class="text-xs text-destructive">{{ error() }}</p>
+          }
 
           @if (row().kind === 'route') {
             <app-route-trigger
@@ -171,6 +231,8 @@ const KINDS: readonly { kind: TriggerRow['kind']; label: string }[] = [
                 type="text"
                 class="h-8 font-mono text-sm"
                 placeholder="*/5 * * * *"
+                [zStatus]="invalid().has('schedule') ? 'error' : undefined"
+                [attr.aria-invalid]="invalid().has('schedule') || null"
                 [value]="row().schedule"
                 [disabled]="demoMode()"
                 (input)="rowChange.emit({ schedule: $any($event.target).value })"
@@ -238,36 +300,7 @@ const KINDS: readonly { kind: TriggerRow['kind']; label: string }[] = [
           </details>
           }
         </div>
-
-        <!-- Right actions -->
-        <div class="flex flex-col items-center gap-2 pt-5">
-          <label class="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              [checked]="row().active"
-              [disabled]="demoMode()"
-              (change)="rowChange.emit({ active: $any($event.target).checked })"
-              class="h-4 w-4 accent-primary"
-            />
-            <span class="text-xs text-muted-foreground">Active</span>
-          </label>
-          <!-- The hint goes on the wrapper: a disabled button gets no hover
-               event, so a title placed on it would never show. -->
-          <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-            <button
-              z-button
-              zType="ghost"
-              zSize="icon"
-              class="h-7 w-7"
-              [disabled]="demoMode()"
-              (click)="removeRow.emit()"
-            >
-              <z-icon zType="trash" class="h-3.5 w-3.5 text-destructive" />
-            </button>
-          </span>
-        </div>
       </div>
-    </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -279,14 +312,38 @@ export class TriggerCardComponent {
   readonly pagesUrl = input('');
   /** A showcase shows a trigger and closes every field and button that writes it. */
   readonly demoMode = input(false);
+  /**
+   * Another row of the panel is the route, saved or not. A function has one
+   * route at most — the server refuses a second — so the option closes here
+   * rather than letting Save answer 400.
+   */
+  readonly routeTaken = input(false);
+  /** Added or edited, and not saved: Save and Cancel show. */
+  readonly dirty = input(false);
+  /** Its write is out. */
+  readonly saving = input(false);
+  /** Why its last write was refused, or what it still needs before one. */
+  readonly error = input('');
+  /**
+   * The required fields a Save found empty, outlined in red — through the
+   * input's own error status: a border class set beside it loses to the
+   * border-input the directive already carries.
+   */
+  readonly invalid = input<ReadonlySet<string>>(new Set());
 
   /** The fields the user just touched; the panel owns the list. */
   readonly rowChange = output<Partial<TriggerRow>>();
   readonly removeRow = output<void>();
+  readonly save = output<void>();
+  readonly cancel = output<void>();
 
   protected readonly describe = describeSchedule;
   protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;
   protected readonly KINDS = KINDS;
+  /** The route option is closed: no page served, or another trigger already is the route. */
+  protected readonly routeOff = computed(
+    () => !this.pagesUrl() || (this.routeTaken() && this.row().kind !== 'route'),
+  );
   protected readonly delayHours = computed(() =>
     Math.floor(this.row().startupDelayMinutes / 60),
   );

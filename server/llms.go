@@ -138,8 +138,8 @@ or does not reach that function.
   "triggers", it is the complete set, not a patch: see point 6 below.
 - "triggers" is the complete set, not a patch. "kind" left out reads as "cron".
   A "cron" trigger needs a "schedule"; a "startup" or "route" trigger must
-  carry none. A "payload" reaches a cron or startup run as the envelope's
-  "body", as a string.
+  carry none, and a function has one "route" at most. A "payload" reaches a
+  cron or startup run as the envelope's "body", as a string.
 - The function and its triggers are written together, or not at all.
 
 POST, GET and PUT answer the function: "id", "name", "script", "packageJson",

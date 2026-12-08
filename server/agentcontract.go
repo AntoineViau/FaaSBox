@@ -101,8 +101,9 @@ What you need to know before writing one:
    A "route" trigger carries no schedule and **publishes** the function: anyone,
    without a key, can then call it at /f/{idOrName} on the instance's pages host.
    On that route stdout must be a response envelope — {"status","headers","body"},
-   "body" a string and required — or the caller gets a 502. Add one only when
-   the user asked for a public endpoint.`
+   "body" a string and required — or the caller gets a 502. A function has one
+   route at most; a second is refused. Add one only when the user asked for a
+   public endpoint.`
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.

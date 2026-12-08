@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -124,13 +125,13 @@ var routedInvocation = invocationPath{
 	},
 }
 
-// routedFunction resolves a segment to a function that at least one active
-// route trigger opens. A function without one is answered exactly as an absent
-// function is: whether it exists is not the visitor's business.
+// routedFunction resolves a segment to a function that its active route trigger
+// opens. A function without one is answered exactly as an absent function is:
+// whether it exists is not the visitor's business.
 //
 // The three columns queried are left in the clear (cf. ensureTriggersCollection),
-// so the filter runs in SQL. Several routes on one function are tolerated: one
-// active is enough.
+// so the filter runs in SQL. A function carries one route at most
+// (refuseSecondRoute), and the filter would take the first all the same.
 func routedFunction(app core.App, idOrName string) (*core.Record, error) {
 	fn, err := resolveFunction(app, idOrName)
 	if err != nil {
@@ -146,6 +147,31 @@ func routedFunction(app core.App, idOrName string) (*core.Record, error) {
 		return nil, err
 	}
 	return fn, nil
+}
+
+// refuseSecondRoute holds a function to one route trigger, active or not. The
+// page has one address and one set of accounts, so a second route would only be
+// a second switch for the same thing, and the editor could not say which one
+// publishes it. Called by validateTriggerHook on every write of a route, so the
+// rule holds for the editor, the management API, MCP and the admin alike.
+//
+// The record under save is left out of the lookup, so rewriting a route — a
+// rename, a toggle — is not refused by itself. replaceTriggers deletes before it
+// creates, inside the same transaction, so a PUT moving the route from one
+// trigger to another passes; two routes in one body do not.
+func refuseSecondRoute(app core.App, record *core.Record) error {
+	_, err := app.FindFirstRecordByFilter(faasboxTriggersCollection,
+		"function = {:function} && kind = 'route' && id != {:id}",
+		dbx.Params{"function": record.GetString("function"), "id": record.Id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return apis.NewBadRequestError(
+		"A function has one public route at most, and this one already has it. Change that route, or delete it first.",
+		nil)
 }
 
 // pageHandler answers /f/{idOrName}: transport only, like invokeHandler. path is

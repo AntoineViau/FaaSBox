@@ -158,6 +158,9 @@ func validateTriggerHook(e *core.RecordEvent) error {
 				"A public route carries no schedule. Clear the schedule, or set the kind to \"cron\".",
 				nil)
 		}
+		if err := refuseSecondRoute(e.App, e.Record); err != nil {
+			return err
+		}
 		return e.Next()
 	case "startup":
 		if schedule != "" {

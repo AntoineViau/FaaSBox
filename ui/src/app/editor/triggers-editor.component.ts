@@ -7,7 +7,6 @@ import {
   input,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -15,10 +14,22 @@ import type { FaasboxTrigger } from '@/models/faasbox-trigger.model';
 import { TriggersService } from '@/editor/triggers.service';
 import { DEFAULT_SCHEDULE } from '@/editor/cron-presets';
 import { TriggerCardComponent, type TriggerRow } from '@/editor/trigger-card.component';
-import { PageAccountsComponent } from '@/editor/page-accounts.component';
 import { BROWSER_TIMEZONE } from '@/editor/timezone-select.component';
 import { errorText } from '@/editor/error-text';
+import {
+  missingFields,
+  missingMessage,
+  triggerWriteError,
+  type TriggerField,
+} from '@/editor/trigger-validation';
 import type { SyncOutcome } from '@/editor/remote-change';
+import {
+  byNameDescending,
+  formatPayload,
+  label,
+  sameRow,
+  sameTriggers,
+} from '@/editor/trigger-rows';
 import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import { ZardAlertComponent } from '@shared/components/alert';
 import { ZardButtonComponent } from '@shared/components/button';
@@ -27,32 +38,27 @@ import { ZardIconComponent } from '@shared/components/icon';
 /**
  * The Triggers panel.
  *
- * Nothing here is written as it is typed: adding, editing and deleting all stay
- * on screen until Save, which reconciles the list with the database. Immediate
- * writes left a refused schedule displayed as if it had been accepted.
- *
- * The accounts of the public page, under the cards, are the exception, and a
- * component of their own (page-accounts.component.ts): they write at once, and
- * Save does not cover them. This panel only mounts it and says whether a route
- * is on screen.
+ * **Each trigger is saved on its own.** Nothing is written as it is typed: an
+ * added or edited trigger shows Save and Cancel on its own card, and only that
+ * click writes it — immediate writes left a refused schedule displayed as if it
+ * had been accepted. One Save for the whole panel sat below the list, and went
+ * out of sight as soon as the triggers outgrew the height of the screen.
+ * Deleting is immediate too, once confirmed: there is no panel Save left to
+ * stage it for.
  *
  * Past the 300-line guideline, deliberately: the overshoot is the comments
- * carrying the save/switch constraints, and the helpers at the bottom read
- * nothing but a row. The next cut, if one is wanted, separates those helpers
- * from the panel — they belong next to TriggerRow, which is declared in the card.
+ * carrying the save/switch/sync constraints, and the per-row write state each
+ * card reads. What reads a row and nothing else is already out, in
+ * trigger-rows.ts; the required fields and refusals in trigger-validation.ts.
+ * The next cut, if one is wanted, moves the remote sync into a service.
  */
 @Component({
   selector: 'app-triggers-editor',
   standalone: true,
-  imports: [
-    TriggerCardComponent,
-    PageAccountsComponent,
-    ZardAlertComponent,
-    ZardButtonComponent,
-    ZardIconComponent,
-  ],
+  imports: [TriggerCardComponent, ZardAlertComponent, ZardButtonComponent, ZardIconComponent],
   template: `
-    <div class="flex h-full flex-col overflow-y-auto p-4">
+    <!-- Little room on top: the first trigger starts right under the tab bar. -->
+    <div class="flex h-full flex-col overflow-y-auto px-4 pt-2 pb-4">
       @if (errorMessage()) {
         <z-alert class="mb-4" zType="destructive" zTitle="Error" [zDescription]="errorMessage()" />
       }
@@ -60,51 +66,46 @@ import { ZardIconComponent } from '@shared/components/icon';
       @if (isLoading()) {
         <p class="text-sm text-muted-foreground">Loading triggers...</p>
       } @else {
-        @if (rows().length === 0) {
-          <p class="mb-4 text-sm text-muted-foreground">No triggers configured for this function.</p>
-        }
-
-        @for (row of rows(); track row.key) {
-          <app-trigger-card
-            [row]="row"
-            [functionName]="functionName()"
-            [pagesUrl]="pagesUrl()"
-            [demoMode]="demoMode()"
-            (rowChange)="patch(row.key, $event)"
-            (removeRow)="remove(row.key)"
-          />
-        }
-
-        <div class="flex items-center gap-2">
-          <!-- The hint goes on the wrapper: a disabled button gets no hover
-               event, so a title placed on it would never show. -->
+        <!-- On top, where it stays in sight however long the list grows; a new
+             trigger appears right under it. The hint goes on the wrapper: a
+             disabled button gets no hover event. -->
+        <div class="mb-3">
           <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
             <button z-button zType="outline" zSize="sm" [zDisabled]="demoMode()" (click)="add()">
               <z-icon zType="plus" class="mr-1.5 h-4 w-4" />
               Add trigger
             </button>
           </span>
-          <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-            <button z-button zType="default" zSize="sm" [disabled]="!canSave()" (click)="save()">
-              <z-icon zType="save" class="mr-1.5 h-4 w-4" />
-              Save
-            </button>
-          </span>
-          @if (saving()) {
-            <span class="text-xs text-muted-foreground">Saving...</span>
-          } @else if (isDirty()) {
-            <span class="text-xs text-muted-foreground">(unsaved changes)</span>
+        </div>
+
+        <!-- Not under a failed load: the alert above already says the list is unknown. -->
+        @if (rows().length === 0 && !errorMessage()) {
+          <p class="text-sm text-muted-foreground">No triggers configured for this function.</p>
+        }
+
+        <!-- One block of colour per trigger, with room between two, rather than
+             a box around each or a rule between them. -->
+        <div class="space-y-3">
+          @for (row of rows(); track row.key) {
+            <app-trigger-card
+              class="block rounded-md bg-muted"
+              [row]="row"
+              [functionName]="functionName()"
+              [pagesUrl]="pagesUrl()"
+              [demoMode]="demoMode()"
+              [routeTaken]="routeTaken(row.key)"
+              [dirty]="rowDirty(row)"
+              [saving]="savingKeys().has(row.key)"
+              [error]="rowErrors().get(row.key) ?? ''"
+              [invalid]="invalidFields().get(row.key) ?? NONE"
+              (rowChange)="patch(row.key, $event)"
+              (save)="saveRow(row.key)"
+              (cancel)="cancel(row.key)"
+              (removeRow)="remove(row.key)"
+            />
           }
         </div>
       }
-
-      <!-- Outside the loading branch, so reloading the triggers does not
-           rebuild it. It decides alone whether it shows. -->
-      <app-page-accounts
-        [functionId]="functionId()"
-        [hasRoute]="hasRoute()"
-        [demoMode]="demoMode()"
-      />
     </div>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -114,10 +115,7 @@ export class TriggersEditorComponent {
 
   /** What a trigger points at, and what the panel loads and writes on. */
   readonly functionId = input.required<string>();
-  /**
-   * Seeds the default name of a new trigger, and is the name a route publishes
-   * under; never written as a reference.
-   */
+  /** The name a route publishes under; never written as a reference. */
   readonly functionName = input.required<string>();
   /** The origin of the public pages, or '' when the server serves none. */
   readonly pagesUrl = input('');
@@ -129,41 +127,34 @@ export class TriggersEditorComponent {
 
   protected readonly rows = signal<TriggerRow[]>([]);
   protected readonly isLoading = signal(false);
-  protected readonly saving = signal(false);
+  /** The panel-wide failure: the list could not be read. A row's own is in rowErrors. */
   protected readonly errorMessage = signal('');
+  /** The rows being written, by on-screen key. */
+  protected readonly savingKeys = signal<ReadonlySet<number>>(new Set());
+  /** Why a row's last write was refused, by on-screen key, shown on its card. */
+  protected readonly rowErrors = signal<ReadonlyMap<number, string>>(new Map());
+  /** The required fields a Save found empty, by on-screen key: the card marks them. */
+  protected readonly invalidFields = signal<ReadonlyMap<number, ReadonlySet<TriggerField>>>(
+    new Map(),
+  );
+  protected readonly NONE: ReadonlySet<TriggerField> = new Set();
+  private readonly saving = computed(() => this.savingKeys().size > 0);
 
   /**
-   * What the database is known to hold, keyed by record id. Only rows that
-   * exist there are listed: a row absent from it is a creation, and an entry
-   * with no row left on screen is a deletion. Recomputing the work at save time
-   * from these two lists is what keeps a delete-then-re-add from turning into a
-   * removal followed by a different record.
+   * What the database is known to hold, keyed by record id. A row whose id is
+   * not there is a creation; a row that differs from its entry is an edit —
+   * which is what shows Save and Cancel on its card, and what Cancel goes back
+   * to.
    */
   private readonly saved = signal<Map<string, TriggerRow>>(new Map());
 
   private nextKey = 0;
 
   /**
-   * Public because the editor asks before switching function: this panel keeps
-   * its rows on screen until Save, so leaving it behind loses them silently.
+   * Public because the editor asks before switching function: a trigger added
+   * or edited and not saved would be lost silently.
    */
-  readonly isDirty = computed(() => {
-    const saved = this.saved();
-    const rows = this.rows();
-    if (rows.length !== saved.size) return true;
-    return rows.some((row) => {
-      const previous = saved.get(row.id);
-      return !previous || !sameRow(previous, row);
-    });
-  });
-
-  protected readonly canSave = computed(
-    () => !this.saving() && this.isDirty() && !this.demoMode(),
-  );
-
-  /** A route on screen, saved or not: the accounts below protect its page. */
-  protected readonly hasRoute = computed(() => this.rows().some((row) => row.kind === 'route'));
-  private readonly pageAccounts = viewChild(PageAccountsComponent);
+  readonly isDirty = computed(() => this.rows().some((row) => this.rowDirty(row)));
 
   constructor() {
     // Keyed on the id: renaming the open function moves no trigger, so the panel
@@ -182,7 +173,6 @@ export class TriggersEditorComponent {
    */
   reload(): void {
     this.load(this.functionId());
-    this.pageAccounts()?.reload();
   }
 
   /**
@@ -190,10 +180,10 @@ export class TriggersEditorComponent {
    * what was typed: the rows are replaced only over an untouched panel, and a
    * collision is reported rather than settled.
    *
-   * Whatever the outcome, what was read becomes the reference the next Save
-   * reconciles against. After a collision that Save therefore makes the
-   * database match the screen — a trigger added elsewhere and not on screen is
-   * removed — which is what keeping one's own version means.
+   * Whatever the outcome, what was read becomes the reference each card compares
+   * against: after a collision, a card whose stored version moved shows Save and
+   * Cancel — Save writes what is on screen, Cancel takes what is stored. A
+   * trigger added elsewhere shows at the next reload.
    *
    * A panel that is saving or loading is left out: its own round trip is about
    * to settle what it holds. A read that fails says nothing either way.
@@ -233,7 +223,14 @@ export class TriggersEditorComponent {
       if (this.functionId() !== functionId) return;
       this.rows.set(byNameDescending(res.items.map((item) => this.toRow(item))));
       this.snapshot();
+      this.rowErrors.set(new Map());
+      this.invalidFields.set(new Map());
     } catch (e) {
+      if (this.functionId() !== functionId) return;
+      // The rows of the function before must not stay: a Save on one of them
+      // would send its id under this function, and move the trigger over.
+      this.rows.set([]);
+      this.saved.set(new Map());
       this.errorMessage.set(`Failed to load the triggers: ${errorText(e)}`);
     } finally {
       this.isLoading.set(false);
@@ -242,14 +239,13 @@ export class TriggersEditorComponent {
 
   protected add(): void {
     if (this.demoMode()) return;
-    const fnName = this.functionName();
-    const existing = this.rows().length;
-    // On screen only: nothing reaches the database until Save.
+    // On screen only: nothing reaches the database until its Save. No name is
+    // made up: the user names the trigger, and the server refuses a blank one.
     this.rows.update((list) => [
       {
         key: this.nextKey++,
         id: '',
-        name: existing === 0 ? fnName : `${fnName}-${existing + 1}`,
+        name: '',
         schedule: DEFAULT_SCHEDULE,
         payload: '{}',
         active: true,
@@ -265,108 +261,165 @@ export class TriggersEditorComponent {
     ]);
   }
 
+  /**
+   * Whether a row other than this one is the route, on screen or as stored: a
+   * function has one at most, and the server refuses a second. Counting the
+   * stored kind too keeps the option closed until the change that gives the
+   * route up has been saved, rather than letting this card's Save answer 400.
+   */
+  protected routeTaken(key: number): boolean {
+    const saved = this.saved();
+    return this.rows().some(
+      (row) => row.key !== key && (row.kind === 'route' || saved.get(row.id)?.kind === 'route'),
+    );
+  }
+
+  /** A creation, or a row that differs from what is stored: it shows Save and Cancel. */
+  protected rowDirty(row: TriggerRow): boolean {
+    const stored = row.id ? this.saved().get(row.id) : undefined;
+    return !stored || !sameRow(stored, row);
+  }
+
   protected patch(key: number, changes: Partial<TriggerRow>): void {
     this.rows.update((list) => list.map((row) => (row.key === key ? { ...row, ...changes } : row)));
+    // A field marked missing is unmarked as soon as it is filled, and the
+    // message goes with the last of them.
+    if (this.invalidFields().has(key)) {
+      const row = this.rows().find((r) => r.key === key);
+      this.flagMissing(key, row ? missingFields(row) : []);
+    }
   }
 
-  protected remove(key: number): void {
-    if (this.demoMode()) return;
-    this.rows.update((list) => list.filter((row) => row.key !== key));
+  /** Back to what is stored; a trigger never saved leaves the screen. */
+  protected cancel(key: number): void {
+    const row = this.rows().find((r) => r.key === key);
+    if (!row) return;
+    const stored = row.id ? this.saved().get(row.id) : undefined;
+    this.rows.update((list) =>
+      stored
+        ? list.map((r) => (r.key === key ? { ...stored, key } : r))
+        : list.filter((r) => r.key !== key),
+    );
+    this.setRowError(key, '');
+    this.flagMissing(key, []);
   }
 
-  protected async save(): Promise<void> {
+  /**
+   * Deletes a trigger. One never saved just leaves the screen; a stored one is
+   * deleted at once, once confirmed — no Save stages it any more.
+   */
+  protected async remove(key: number): Promise<void> {
     if (this.demoMode()) return;
-    // Captured once. The writes below are interleaved with awaits, and nothing
-    // stops the user from picking another function in the sidebar meanwhile:
-    // re-reading the input would file the rest of the rows under it.
+    const row = this.rows().find((r) => r.key === key);
+    if (!row) return;
+    if (!row.id) {
+      this.cancel(key);
+      return;
+    }
+    if (!confirm(`Delete the trigger "${label(row)}"? This cannot be undone.`)) return;
+    await this.write(key, async () => {
+      await firstValueFrom(this.triggersService.delete(row.id));
+      this.rows.update((list) => list.filter((r) => r.key !== key));
+      this.saved.update((map) => {
+        const next = new Map(map);
+        next.delete(row.id);
+        return next;
+      });
+    });
+  }
+
+  /** Writes one trigger, created or updated: the others are left as they are. */
+  protected async saveRow(key: number): Promise<void> {
+    if (this.demoMode()) return;
+    const row = this.rows().find((r) => r.key === key);
+    if (!row) return;
+    // Captured now: the user may pick another function while the write is out.
     const functionId = this.functionId();
-    const rows = this.rows();
 
-    // Every payload is parsed first: a malformed document stops the whole save
-    // instead of writing half of it and reporting the rest.
-    const payloads = new Map<number, unknown>();
-    for (const row of rows) {
-      const text = row.payload.trim();
-      try {
-        payloads.set(row.key, text ? JSON.parse(text) : {});
-      } catch {
-        this.errorMessage.set(
-          `"${label(row)}": the payload is not valid JSON. Nothing was saved.`,
-        );
-        return;
-      }
+    // A required field left empty is said here, by name, rather than sent to
+    // come back as a validation failure.
+    const missing = missingFields(row);
+    if (missing.length) {
+      this.flagMissing(key, missing);
+      return;
     }
 
-    this.errorMessage.set('');
-    this.saving.set(true);
-
-    const saved = new Map(this.saved());
-    const failures: string[] = [];
-    let written = false;
-
-    // Deletions first: an entry whose row left the screen has to go.
-    for (const [id, previous] of this.saved()) {
-      if (rows.some((row) => row.id === id)) continue;
-      try {
-        await firstValueFrom(this.triggersService.delete(id));
-        saved.delete(id);
-        written = true;
-      } catch (e) {
-        failures.push(`"${label(previous)}": ${errorText(e)}`);
-      }
+    const text = row.payload.trim();
+    let payload: unknown;
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      this.setRowError(key, 'The payload is not valid JSON. Nothing was saved.');
+      return;
     }
+    const data: Partial<FaasboxTrigger> = {
+      name: row.name,
+      schedule: row.schedule,
+      function: functionId,
+      payload,
+      active: row.active,
+      maxQueue: row.maxQueue,
+      kind: row.kind,
+      startupDelayMinutes: row.startupDelayMinutes,
+      timezone: row.timezone,
+    };
+    await this.write(key, async () => {
+      const record = row.id
+        ? await firstValueFrom(this.triggersService.update(row.id, data))
+        : await firstValueFrom(this.triggersService.create(data));
+      // Filed under the function it was written for, or not at all.
+      if (this.functionId() !== functionId) return;
+      // A creation becomes an update once its row carries the id the server
+      // handed back. What was sent is what is now stored; anything typed during
+      // the round trip stays on screen, as an edit.
+      this.patch(key, { id: record.id });
+      this.saved.update((map) => new Map(map).set(record.id, { ...row, id: record.id }));
+    });
+  }
 
-    for (const row of rows) {
-      const previous = row.id ? saved.get(row.id) : undefined;
-      if (previous && sameRow(previous, row)) continue;
-      const data: Partial<FaasboxTrigger> = {
-        name: row.name,
-        schedule: row.schedule,
-        function: functionId,
-        payload: payloads.get(row.key),
-        active: row.active,
-        maxQueue: row.maxQueue,
-        kind: row.kind,
-        startupDelayMinutes: row.startupDelayMinutes,
-        timezone: row.timezone,
-      };
-      try {
-        const record = row.id
-          ? await firstValueFrom(this.triggersService.update(row.id, data))
-          : await firstValueFrom(this.triggersService.create(data));
-        // A creation only becomes an update on the next save once its row
-        // carries the id the server just handed back.
-        this.patch(row.key, { id: record.id });
-        saved.set(record.id, { ...row, id: record.id });
-        written = true;
-      } catch (e) {
-        // The other triggers stay written; this one keeps what was typed, so it
-        // can be corrected and saved again.
-        failures.push(`"${label(row)}": ${errorText(e)}`);
-      }
-    }
-
-    this.saving.set(false);
-
-    // Never before: the sidebar badge must not announce a schedule the database
-    // refused. Not guarded either: the badges are recomputed for every function
-    // at once, and the writes that just landed are real whichever function the
-    // panel is showing by now.
-    if (written) {
+  /**
+   * Runs one write for a row: its busy state, its error on its card, and the
+   * badges refreshed after it landed — never before, so the sidebar does not
+   * announce what the database refused. The badges are recomputed for every
+   * function, so they are refreshed whichever function the panel shows by then;
+   * a refusal is only reported if it still shows the one it was made on.
+   */
+  private async write(key: number, run: () => Promise<void>): Promise<void> {
+    const functionId = this.functionId();
+    this.setRowError(key, '');
+    this.savingKeys.update((keys) => new Set(keys).add(key));
+    try {
+      await run();
       this.triggerCountChange.emit();
+    } catch (e) {
+      if (this.functionId() === functionId) this.setRowError(key, triggerWriteError(e));
+    } finally {
+      this.savingKeys.update((keys) => {
+        const next = new Set(keys);
+        next.delete(key);
+        return next;
+      });
     }
+  }
 
-    // Past here everything describes the function this save started on. If the
-    // panel has moved since, load() has already filled it with another one —
-    // its snapshot is not ours to overwrite, and its errors are not ours to
-    // report. The writes above stand; only their echo is dropped.
-    if (this.functionId() !== functionId) return;
+  /** Marks the missing fields of a row and says what they are; none clears both. */
+  private flagMissing(key: number, missing: TriggerField[]): void {
+    this.invalidFields.update((all) => {
+      const next = new Map(all);
+      if (missing.length) next.set(key, new Set(missing));
+      else next.delete(key);
+      return next;
+    });
+    this.setRowError(key, missingMessage(missing));
+  }
 
-    this.saved.set(saved);
-
-    if (failures.length) {
-      this.errorMessage.set(`Failed to save — ${failures.join(' — ')}`);
-    }
+  private setRowError(key: number, message: string): void {
+    this.rowErrors.update((errors) => {
+      const next = new Map(errors);
+      if (message) next.set(key, message);
+      else next.delete(key);
+      return next;
+    });
   }
 
   private toRow(trigger: FaasboxTrigger): TriggerRow {
@@ -395,63 +448,3 @@ export class TriggersEditorComponent {
     this.saved.set(new Map(this.rows().filter((row) => row.id).map((row) => [row.id, { ...row }])));
   }
 }
-
-/**
- * Puts the triggers back in the order the server used to settle.
- *
- * It cannot settle it any more: the name is encrypted at rest, and sorting on a
- * ciphertext orders noise. The comparison is on code units rather than through
- * `localeCompare`, which is what SQLite's default collation did — the point is
- * the same order as before, not a better one.
- */
-function byNameDescending(rows: TriggerRow[]): TriggerRow[] {
-  return rows.sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
-}
-
-/** Compares what is stored; the on-screen key and the record id are not part of it. */
-function sameRow(a: TriggerRow, b: TriggerRow): boolean {
-  return (
-    a.name === b.name &&
-    a.schedule === b.schedule &&
-    a.payload === b.payload &&
-    a.active === b.active &&
-    a.maxQueue === b.maxQueue &&
-    a.kind === b.kind &&
-    a.startupDelayMinutes === b.startupDelayMinutes &&
-    a.timezone === b.timezone
-  );
-}
-
-/**
- * The rows hold what the database holds, as load() would show it. The payload is
- * compared once stored — parsed by Save, formatted by load() — so that a payload
- * typed on one line does not read as a change once it comes back indented.
- */
-function sameTriggers(rows: TriggerRow[], fresh: Map<string, TriggerRow>): boolean {
-  if (rows.length !== fresh.size) return false;
-  return rows.every((row) => {
-    const stored = fresh.get(row.id);
-    return !!stored && sameRow(asStored(row), stored);
-  });
-}
-
-function asStored(row: TriggerRow): TriggerRow {
-  const text = row.payload.trim();
-  try {
-    return { ...row, payload: formatPayload(text ? JSON.parse(text) : {}) };
-  } catch {
-    return row;
-  }
-}
-
-/** What names a trigger in a message: its name, or its schedule for an unnamed one. */
-function label(row: TriggerRow): string {
-  return row.name.trim() || row.schedule.trim() || 'unnamed trigger';
-}
-
-function formatPayload(payload: unknown): string {
-  if (payload == null) return '';
-  if (typeof payload === 'string') return payload;
-  return JSON.stringify(payload, null, 2);
-}
-

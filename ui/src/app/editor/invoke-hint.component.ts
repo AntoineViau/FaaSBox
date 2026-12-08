@@ -1,5 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, HostListener, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  HostListener,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
+
+import { PageAccountsComponent } from '@/editor/page-accounts.component';
 
 import { ZardButtonComponent } from '@shared/components/button';
 import { ZardIconComponent } from '@shared/components/icon';
@@ -20,6 +30,12 @@ import { ZardIconComponent } from '@shared/components/icon';
  * and it only names what answers right now: no route active, or no page
  * served, and the line is not there.
  *
+ * Under it, who may open that page: the accounts that protect it
+ * (page-accounts.component.ts, autonomous, writing at once). They sit here and
+ * not among the triggers because they belong to the page, and the page is what
+ * this banner names. They show where a route is active, or where accounts
+ * already exist — pages served or not, since the accounts are kept either way.
+ *
  * The dialog is written here rather than in shared/: there is no shared dialog
  * component to reuse — the editor still falls back on the native confirm() —
  * and vendoring one for a single caller would be the larger commitment.
@@ -27,7 +43,7 @@ import { ZardIconComponent } from '@shared/components/icon';
 @Component({
   selector: 'app-invoke-hint',
   standalone: true,
-  imports: [RouterLink, ZardButtonComponent, ZardIconComponent],
+  imports: [PageAccountsComponent, RouterLink, ZardButtonComponent, ZardIconComponent],
   template: `
     <div class="flex flex-col gap-0.5 border-b border-border px-4 py-1.5 text-xs">
       <div class="flex items-center gap-3">
@@ -52,6 +68,11 @@ import { ZardIconComponent } from '@shared/components/icon';
           >
         </div>
       }
+      <app-page-accounts
+        [functionId]="functionId()"
+        [hasRoute]="hasRoute()"
+        [demoMode]="demoMode()"
+      />
     </div>
 
     @if (dialogOpen()) {
@@ -108,6 +129,14 @@ export class InvokeHintComponent {
   readonly name = input.required<string>();
   /** The public address of the function, or '' when nothing serves it. */
   readonly publicUrl = input('');
+  /** What the accounts of the page are keyed on. */
+  readonly functionId = input.required<string>();
+  /** An active route publishes the function, served or not: its accounts show. */
+  readonly hasRoute = input(false);
+  /** A showcase lists the accounts and closes every gesture that writes one. */
+  readonly demoMode = input(false);
+
+  private readonly pageAccounts = viewChild(PageAccountsComponent);
 
   protected readonly dialogOpen = signal(false);
 
@@ -122,6 +151,11 @@ export class InvokeHintComponent {
   -H "Content-Type: application/json" \\
   -d '{"hello":"world"}'`,
   );
+
+  /** Public because the editor reloads the open function, and the accounts with it. */
+  reload(): void {
+    this.pageAccounts()?.reload();
+  }
 
   protected open(): void {
     this.dialogOpen.set(true);

@@ -114,7 +114,7 @@
     "cards": [
       {
         "title": "An editor, not a pipeline",
-        "body": "Five tabs per function: script, package.json, triggers, secrets, and the files its folder holds on disk. <strong>Run</strong> executes what the server holds; <strong>Save and run</strong> appears only when your screen differs from it."
+        "body": "Six tabs per function: script, package.json, triggers, secrets, the files its folder holds on disk, and its execution logs. <strong>Run</strong> executes what the server holds; <strong>Save and run</strong> appears only when your screen differs from it."
       },
       {
         "title": "Two triggers, one engine",

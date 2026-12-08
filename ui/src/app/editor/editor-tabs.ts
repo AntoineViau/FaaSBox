@@ -1,5 +1,5 @@
 /**
- * The five tabs of the editor, and the slug each one answers to in the URL.
+ * The six tabs of the editor, and the slug each one answers to in the URL.
  *
  * The slug is deliberately not the label: `package-json`, not `package.json`.
  * A dot inside a URL segment works server-side — the static handler decides on
@@ -12,6 +12,7 @@ export const EDITOR_TABS = [
   { slug: 'triggers', label: 'Triggers' },
   { slug: 'environment', label: 'Environment' },
   { slug: 'files', label: 'Files' },
+  { slug: 'logs', label: 'Logs' },
 ] as const;
 
 export type EditorTabSlug = (typeof EDITOR_TABS)[number]['slug'];

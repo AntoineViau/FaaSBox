@@ -14,12 +14,12 @@ The easiest way to manage triggers is directly from the FaaSBox Editor:
 
 1. Open your function in the Editor.
 2. Switch to the **Triggers** tab.
-3. Click **Add trigger**. The row appears on screen — nothing is written yet.
+3. Click **Add trigger**, at the top of the tab. The new trigger appears right under it, with an empty name for you to fill — nothing is written yet, and a trigger cannot be saved without a name.
 4. Pick what the trigger is: **Schedule**, **At startup** or **Public route**. For a schedule, configure the expression (click an example in the **Cron syntax** fold, or type your own), the **Timezone** it is read in, the payload, and the active state. **At startup** replaces the schedule field with a delay; **Public route** replaces everything with the public URL of the function.
 5. Open the **Advanced** fold if you need to cap concurrency — see **Max queue** below.
-6. Click **Save**.
+6. Click the trigger's own **Save**.
 
-You can toggle triggers on/off, edit their schedule, payload and max queue, or delete them — all from this panel. Once saved, the scheduler picks the changes up in real time, no restart needed.
+You can toggle triggers on/off, edit their schedule, payload and max queue, or delete them — all from this tab. Once saved, the scheduler picks the changes up in real time, no restart needed.
 
 ### The Function Knows Which Trigger Fired
 
@@ -45,15 +45,15 @@ A trigger points at the function itself, not at its name. Two consequences, both
 - **Renaming a function leaves its triggers running.** They keep firing on schedule, and the log entries they write carry the new name. Nothing to re-point, nothing to re-save.
 - **Deleting a function deletes its triggers.** They go with it, in the same operation. There is no such thing as a leftover schedule firing into the void.
 
-### Nothing Is Written Before You Save
+### Each Trigger Is Saved on Its Own
 
-Adding, editing and deleting a trigger all stay on screen until you click **Save**, which writes the whole list at once. The button is disabled while nothing has changed.
+Nothing is written as you type. A trigger you add or edit shows **Save** and **Cancel** on its own line, next to its name: **Save** writes that trigger and only that one, **Cancel** puts back what is stored — or removes a trigger that was never saved. The other triggers are left as they are, saved or not.
 
-This matters because the server can refuse a trigger — an invalid cron expression is the usual case. When it does, the panel names the trigger and reports why, the row keeps what you typed so you can fix it, and the other triggers are still saved. Click **Save** again once corrected.
+**Save** first checks what every trigger needs: a **name**, and for a schedule a **cron expression**. A field left empty is outlined in red and named on the trigger, and nothing is sent until it is filled; an invalid JSON payload is refused the same way, before anything is sent. The server can still refuse what only it can weigh — a cron expression that does not parse, a second public route. Either way, the reason shows on that trigger, in plain words, and the trigger keeps what you typed so you can fix it and click **Save** again.
 
-An invalid JSON payload is the one exception: it stops the save before anything is written at all, rather than saving part of the list.
+**Deleting is immediate.** The bin icon asks for confirmation, then deletes the trigger at once; there is no undo. A trigger never saved just leaves the screen.
 
-Because nothing is written until then, switching to another function while the panel holds unsaved triggers asks you to confirm first — the rows are dropped when the panel reloads for the function you picked.
+Switching to another function while a trigger is added or edited and not saved asks you to confirm first — it is dropped when the tab reloads for the function you picked.
 
 ### The Cron Syntax Fold
 
@@ -165,7 +165,8 @@ That is what a page for a browser needs, and a webhook from a sender that cannot
 
 - **What the function receives** is the HTTP envelope, with `"trigger": "route"` and the method the visitor used — `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`. The four headers that carry credentials are stripped as on every other path.
 - **What it must print** is a response envelope — status, headers, body — and not a free result: see [Serving a Public Page](03-writing-functions.md#serving-a-public-page).
-- **Switching it off or deleting it unpublishes the function** at the next request: `/f/` then answers `404`, exactly as for a function that does not exist. Several public routes on one function are allowed; one active is enough.
+- **Switching it off or deleting it unpublishes the function** at the next request: `/f/` then answers `404`, exactly as for a function that does not exist.
+- **A function has one public route at most.** Once a trigger is the route, saved or not, the **Public route** option is closed on the others and says so; the server refuses a second one too, whoever writes it. To move the route to another trigger, change the first one **and save it** before picking the route on the second.
 - **It follows the function** like any trigger: a rename moves the page to the new name — the id keeps working — and deleting the function deletes the route.
 - A route carries no schedule (the server refuses one), and its payload, max queue, delay and timezone are ignored: what the function is handed is the request.
 
@@ -177,11 +178,11 @@ A public route runs in the same execution slots as everything else. A visitor wh
 
 A public page answers whoever has its address. To keep one for a few people — an internal page, a dashboard, a tool for a client — give it **accounts**: a username and a password each. As soon as a function carries one, its page asks every visitor to sign in (HTTP Basic authentication), and the browser shows its own login prompt. With no account, the page is open to anyone again.
 
-The **Page access** panel sits under the trigger cards. It shows up as soon as a public route is on screen, saved or not, or once the function already carries an account. It says whether the page is **open to anyone who has the address** or **protected**, and by how many accounts.
+The **Page access** section sits in the banner under the function's name, right below its public address, whatever tab is open. It shows up as soon as an active public route is saved, or once the function already carries an account — pages served or not. It says whether the page is **open to anyone who has the address** or **protected**, and by how many accounts. The accounts themselves stay folded until you ask: **Protect with accounts (Basic Auth)** on an open page, **Manage accounts** on a protected one, and **Hide accounts** folds them again.
 
 - **Add** takes a username and a password. **Change password** sets a new one for that name; writing a name that already exists does the same.
 - **Delete** asks first. Deleting the **last** account says so: the page becomes open to anyone who has its address.
-- **Accounts are saved at once**, each gesture on its own, and the Save button of the triggers does not cover them.
+- **Accounts are saved at once**, each gesture on its own; no Save button covers them.
 - **A password is never shown again**, not even to you: the server keeps a hash of it and nothing else. Lost, it is replaced, never read back.
 - A username cannot be empty, contain `:` or a control character, or be longer than 255 bytes. A password cannot be empty or longer than 72 bytes. Anything else is yours to choose: there is no minimum length.
 

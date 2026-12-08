@@ -1,12 +1,12 @@
 /**
  * Orchestrator of the editor: the open function, the local buffers, and the
- * five tabs. The URL is the source of truth for what is open — applyRoute below
+ * six tabs. The URL is the source of truth for what is open — applyRoute below
  * is the only writer of the selection and of the active tab.
  *
  * This file is knowingly past the 300-line readability soft limit, and two
  * things put it there. The tab bar is written here rather than borrowed: the
  * vendored tab group kept its active index to itself, so the URL could neither
- * drive it nor read it. And the five panels belong to the orchestrator, since
+ * drive it nor read it. And the six panels belong to the orchestrator, since
  * they must all be rendered at once and merely hidden — destroying them would
  * drop unsaved input and break the isDirty() the switch confirmation
  * aggregates. The lever, the day it is worth pulling, is to extract the <nav>
@@ -216,7 +216,13 @@ import { ZardInputDirective } from '@shared/components/input';
 
             <!-- How to call this function from outside. It names the saved
                  name, which is the one /invoke and /f/ answer to right now. -->
-            <app-invoke-hint [name]="fn.name" [publicUrl]="publicUrl()" />
+            <app-invoke-hint
+              [name]="fn.name"
+              [publicUrl]="publicUrl()"
+              [functionId]="fn.id"
+              [hasRoute]="hasActiveRoute()"
+              [demoMode]="demoMode()"
+            />
 
             <!-- Written elsewhere over what is unsaved here. Above the other
                  banners: it is the one that asks for a decision. Outside the
@@ -353,20 +359,23 @@ import { ZardInputDirective } from '@shared/components/input';
                           [demoMode]="demoMode()"
                         />
                       }
+                      @case ('logs') {
+                        <app-log-viewer [functionId]="fn.id" />
+                      }
                     }
                   </div>
                 }
               </div>
             </div>
 
-            <!-- Runner panel. Taller than the logs below it: it stacks the
-                 request over the result, and 16rem would leave each of the two
-                 rows a couple of lines. Taller still below md, where the request
-                 stacks into two rows of its own and the column scrolls.
-                 Both panels fold onto their own bar rather than leave the page:
-                 the bar is what opens them again, and a folded Runner keeps the
-                 result of its last run. Folded, the panel takes the height of
-                 its bar and the code gets the rest. -->
+            <!-- Runner panel. 24rem: it stacks the request over the result, and
+                 less would leave each of the two rows a couple of lines. Taller
+                 still below md, where the request stacks into two rows of its
+                 own and the column scrolls. It folds onto its own bar rather
+                 than leave the page: the bar is what opens it again, and a
+                 folded Runner keeps the result of its last run. Folded, the
+                 panel takes the height of its bar and the tabs get the rest.
+                 The logs, once a second panel here, are a tab of their own. -->
             <div
               class="shrink-0 border-t border-border"
               [class]="showRunner() ? 'h-96 max-md:h-[36rem]' : ''"
@@ -383,11 +392,6 @@ import { ZardInputDirective } from '@shared/components/input';
                 (run)="run()"
                 (saveAndRun)="saveAndRun()"
               />
-            </div>
-
-            <!-- Logs panel -->
-            <div class="shrink-0 border-t border-border" [class]="showLogs() ? 'h-64' : ''">
-              <app-log-viewer [functionId]="fn.id" [(open)]="showLogs" />
             </div>
           } @else {
             <!-- Below md the list is in the closed drawer, so the invitation
@@ -509,7 +513,6 @@ export class EditorComponent implements OnInit {
   protected readonly localSampleBody = signal('');
   protected readonly localSampleHeaders = signal<HeaderRow[]>([]);
   protected readonly showRunner = signal(true);
-  protected readonly showLogs = signal(true);
   /**
    * The sidebar as a drawer, below md only: above, the classes keep it in the
    * flow whatever this says, so no breakpoint has to be known here.
@@ -528,17 +531,24 @@ export class EditorComponent implements OnInit {
   protected readonly publicUrl = computed(() => {
     const fn = this.store.selectedFunction();
     const pages = this.pagesUrl();
-    if (!fn || !pages || !this.functionBadges().get(fn.id)?.public) return '';
+    if (!fn || !pages || !this.hasActiveRoute()) return '';
     return publicPageUrl(pages, fn.name);
   });
 
+  /** An active route on the open function, read off the same badges. */
+  protected readonly hasActiveRoute = computed(() => {
+    const fn = this.store.selectedFunction();
+    return !!fn && !!this.functionBadges().get(fn.id)?.public;
+  });
+
   private readonly runner = viewChild(RunnerComponent);
+  // The banner relays a reload to the accounts of the page it carries.
+  private readonly invokeHint = viewChild(InvokeHintComponent);
   private readonly envEditor = viewChild(EnvEditorComponent);
   // Both resolve from any tab: the tab bar hides panels, it does not destroy
   // them, so what was typed in one is still there while another is on screen.
   private readonly triggersEditor = viewChild(TriggersEditorComponent);
-  // The two panels that hold no input, reached only to be reloaded. The log
-  // viewer can be hidden, so it may not be there at all.
+  // The two panels that hold no input, reached only to be reloaded.
   private readonly filesTab = viewChild(FilesTabComponent);
   private readonly logViewer = viewChild(LogViewerComponent);
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
@@ -852,6 +862,7 @@ export class EditorComponent implements OnInit {
     this.fillBuffers(fn);
     this.envEditor()?.reload();
     this.triggersEditor()?.reload();
+    this.invokeHint()?.reload();
     this.filesTab()?.reload();
     this.logViewer()?.reload();
     this.remoteConflicts.set(this.NO_CONFLICT);
@@ -1065,8 +1076,8 @@ export class EditorComponent implements OnInit {
    * The sidebar navigates instead of selecting; the effect on the route
    * parameters does the rest, confirmation included.
    *
-   * It lands on the Script tab rather than carrying the open one over. The five
-   * tabs are not five views of one thing, they are five parts of a function,
+   * It lands on the Script tab rather than carrying the open one over. The six
+   * tabs are not six views of one thing, they are six parts of a function,
    * and the one that says what a function *is* is its script: arriving on
    * another function's Files listing, or on triggers belonging to something one
    * has not read yet, is arriving nowhere.

@@ -23,7 +23,7 @@ Each log entry contains comprehensive details about a function run:
 
 A log entry carries both, and they answer different questions.
 
-`function` points at the function itself. It is what the history is keyed on, so **renaming a function keeps its whole past attached to it** — the Logs panel and any filter you write keep returning everything, from before and after the change.
+`function` points at the function itself. It is what the history is keyed on, so **renaming a function keeps its whole past attached to it** — the Logs tab and any filter you write keep returning everything, from before and after the change.
 
 `functionName` is a **trace**: the name in force at the moment the entry was written. It is deliberately not refreshed. A log is an account of something that happened, and reading `stderr: cannot reach the API` next to a name the function no longer answers to is the truth about that run, not a stale value.
 
@@ -65,10 +65,10 @@ Truncation applies **only to the persisted copy**. The HTTP response of `POST /i
 
 ## Integrated Log Viewer
 
-The FaaSBox Editor includes a built-in **Logs** panel for each function:
+The FaaSBox Editor includes a built-in **Logs** tab for each function:
 
 1. Open your function in the Editor.
-2. The **Logs** panel sits below the code, under the **Runner**. If it is folded, click the arrow at the right of its bar to show it.
+2. Click the **Logs** tab, the last one, right of **Files**.
 3. Logs appear in real time — new entries are pushed automatically as the function runs.
 
 Each entry shows the status (success, error, timeout, missed), trigger type (http/cron/startup/mcp), duration, and relative timestamp. Click on any entry to expand it and see the full stdout, stderr, envelope, and exit code.
