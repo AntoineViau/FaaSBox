@@ -274,38 +274,60 @@ import { ZardInputDirective } from '@shared/components/input';
                  neither drive it nor read it. The floor height is a utility
                  here, on the wrapper: .tab-content sets its own min-height in
                  the styles block, and component styles beat any utility. -->
-            <div class="flex flex-1 flex-col overflow-hidden max-md:min-h-[70dvh]">
-              <nav
-                role="tablist"
-                aria-label="Function"
-                class="tab-bar mb-4 flex flex-row justify-start gap-4 overflow-auto border-b"
-                (keydown)="onTabKeydown($event)"
-              >
-                @for (t of TABS; track t.slug) {
-                  <button
-                    #tabButton
-                    type="button"
-                    role="tab"
-                    [id]="'tab-' + t.slug"
-                    [attr.aria-controls]="'panel-' + t.slug"
-                    [attr.aria-selected]="activeTab() === t.slug"
-                    [attr.tabindex]="activeTab() === t.slug ? 0 : -1"
-                    class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-none border border-transparent bg-clip-padding px-2.5 text-sm font-medium outline-none transition-all hover:text-foreground dark:hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                    [class.border-b-2]="activeTab() === t.slug"
-                    [class.border-b-primary]="activeTab() === t.slug"
-                    (click)="goToTab(t.slug)"
-                  >
-                    {{ t.label }}
-                  </button>
-                }
-              </nav>
+            <!-- Folded onto its tab bar like the Runner onto its own: the panels
+                 are hidden, never destroyed, and the Runner takes the height. -->
+            <div
+              class="flex flex-col overflow-hidden"
+              [class]="editorOpen() ? 'flex-1 max-md:min-h-[70dvh]' : 'shrink-0'"
+            >
+              <div class="tab-bar flex items-center border-b" [class.mb-4]="editorOpen()">
+                <nav
+                  role="tablist"
+                  aria-label="Function"
+                  class="flex min-w-0 flex-1 flex-row justify-start gap-4 overflow-auto"
+                  (keydown)="onTabKeydown($event)"
+                >
+                  @for (t of TABS; track t.slug) {
+                    <button
+                      #tabButton
+                      type="button"
+                      role="tab"
+                      [id]="'tab-' + t.slug"
+                      [attr.aria-controls]="'panel-' + t.slug"
+                      [attr.aria-selected]="activeTab() === t.slug"
+                      [attr.tabindex]="activeTab() === t.slug ? 0 : -1"
+                      class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-none border border-transparent bg-clip-padding px-2.5 text-sm font-medium outline-none transition-all hover:text-foreground dark:hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                      [class.border-b-2]="activeTab() === t.slug"
+                      [class.border-b-primary]="activeTab() === t.slug"
+                      (click)="goToTab(t.slug)"
+                    >
+                      {{ t.label }}
+                    </button>
+                  }
+                </nav>
+                <button
+                  z-button
+                  zType="ghost"
+                  zSize="sm"
+                  class="mr-1"
+                  [attr.aria-expanded]="editorOpen()"
+                  [attr.aria-label]="editorOpen() ? 'Hide editor' : 'Show editor'"
+                  [title]="editorOpen() ? 'Hide editor' : 'Show editor'"
+                  (click)="toggleEditor()"
+                >
+                  <z-icon
+                    [zType]="editorOpen() ? 'chevron-up' : 'chevron-down'"
+                    class="h-3.5 w-3.5"
+                  />
+                </button>
+              </div>
 
               <!-- Every panel is rendered and merely hidden. Destroying them
                    would drop what was typed in the Environment tab and break
                    the isDirty() the switch confirmation aggregates by
                    viewChild. The switch below is keyed on a constant, so each
                    panel renders its own branch once and keeps it. -->
-              <div class="tab-content flex-1">
+              <div class="tab-content flex-1" [hidden]="!editorOpen()">
                 @for (t of TABS; track t.slug) {
                   <div
                     role="tabpanel"
@@ -374,18 +396,17 @@ import { ZardInputDirective } from '@shared/components/input';
                  own and the column scrolls. It folds onto its own bar rather
                  than leave the page: the bar is what opens it again, and a
                  folded Runner keeps the result of its last run. Folded, the
-                 panel takes the height of its bar and the tabs get the rest.
+                 panel takes the height of its bar and the tabs get the rest;
+                 with the tabs folded, it is the Runner that gets the rest.
                  The logs, once a second panel here, are a tab of their own. -->
-            <div
-              class="shrink-0 border-t border-border"
-              [class]="showRunner() ? 'h-96 max-md:h-[36rem]' : ''"
-            >
+            <div class="shrink-0 border-t border-border" [class]="runnerHeight()">
               <app-runner
                 [functionId]="fn.id"
                 [functionName]="fn.name"
                 [(body)]="localSampleBody"
                 [(headers)]="localSampleHeaders"
-                [(open)]="showRunner"
+                [open]="showRunner()"
+                (openChange)="onRunnerOpenChange($event)"
                 [busy]="running()"
                 [dirty]="isDirty()"
                 [demoMode]="demoMode()"
@@ -513,6 +534,17 @@ export class EditorComponent implements OnInit {
   protected readonly localSampleBody = signal('');
   protected readonly localSampleHeaders = signal<HeaderRow[]>([]);
   protected readonly showRunner = signal(true);
+  /**
+   * The tabs unfolded, or folded onto their bar. Never both panels folded at
+   * once: two bars over an empty column would leave nothing to look at, so
+   * folding one unfolds the other.
+   */
+  protected readonly editorOpen = signal(true);
+  /** Fixed with the tabs open; with them folded, the whole column. */
+  protected readonly runnerHeight = computed(() => {
+    if (!this.showRunner()) return '';
+    return this.editorOpen() ? 'h-96 max-md:h-[36rem]' : 'min-h-96 flex-1 max-md:min-h-[36rem]';
+  });
   /**
    * The sidebar as a drawer, below md only: above, the classes keep it in the
    * flow whatever this says, so no breakpoint has to be known here.
@@ -789,10 +821,23 @@ export class EditorComponent implements OnInit {
     return !this.hasUnsavedChanges() || confirm('You have unsaved changes. Discard and switch?');
   }
 
+  /** A tab picked from the folded bar unfolds it: the panel is what was asked for. */
   protected goToTab(slug: EditorTabSlug): void {
     const id = this.routeId();
     if (!id) return;
+    this.editorOpen.set(true);
     void this.router.navigate(this.tabLink(id, slug));
+  }
+
+  protected toggleEditor(): void {
+    const open = !this.editorOpen();
+    this.editorOpen.set(open);
+    if (!open) this.showRunner.set(true);
+  }
+
+  protected onRunnerOpenChange(open: boolean): void {
+    this.showRunner.set(open);
+    if (!open) this.editorOpen.set(true);
   }
 
   /**

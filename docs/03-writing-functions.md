@@ -398,7 +398,7 @@ Three things come with it:
 The FaaSBox Editor includes a built-in **Runner** panel that lets you test your function without leaving the browser.
 
 1. Open your function in the Editor.
-2. The **Runner** panel sits below the code. If it is folded, click the arrow at the right of its bar — or just click **Run**, which unfolds it.
+2. The **Runner** panel sits below the code. If it is folded, click the arrow at the right of its bar — or just click **Run**, which unfolds it. The tabs above fold the same way, with the arrow at the right of the tab bar, and the Runner then takes the whole height; clicking a tab unfolds them. The two are never folded at once: folding one unfolds the other.
 3. Set the **headers** on the left, and type the **body** on the right (it defaults to `{}`).
 4. Click **Run**, or **Save and run** if you changed something.
 
