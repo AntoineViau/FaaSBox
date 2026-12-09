@@ -62,7 +62,7 @@ import { ZardIconComponent } from '@shared/components/icon';
           } @else {
             @for (entry of entries(); track entry.name) {
               <button
-                class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-accent/30"
+                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-accent/30"
                 [class.bg-accent]="!entry.dir && selected() === join(entry.name)"
                 (click)="onEntryClick(entry)"
               >
