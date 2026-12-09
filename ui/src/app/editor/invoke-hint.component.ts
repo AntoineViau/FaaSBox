@@ -26,7 +26,7 @@ import { ZardIconComponent } from '@shared/components/icon';
  * the dialog carries the whole call, ready to paste.
  *
  * A public function gets a second line: its address on the pages host, as a
- * link. It has no curl example — a page is visited, not called with a key —
+ * link, with a button that copies it. It has no curl example — a page is visited, not called with a key —
  * and it only names what answers right now: no route active, or no page
  * served, and the line is not there.
  *
@@ -57,8 +57,8 @@ import { ZardIconComponent } from '@shared/components/icon';
         </button>
       </div>
       @if (publicUrl()) {
-        <div>
-          <span class="text-muted-foreground">Public page: </span>
+        <div class="flex items-center gap-1">
+          <span class="shrink-0 text-muted-foreground">Public page: </span>
           <a
             [href]="publicUrl()"
             target="_blank"
@@ -66,6 +66,19 @@ import { ZardIconComponent } from '@shared/components/icon';
             class="break-all font-mono underline underline-offset-2 hover:text-primary"
             >{{ publicUrl() }}</a
           >
+          <button
+            z-button
+            zType="ghost"
+            zSize="icon-xs"
+            [title]="copiedUrl() === publicUrl() ? 'Copied' : 'Copy link'"
+            [attr.aria-label]="copiedUrl() === publicUrl() ? 'Copied' : 'Copy link'"
+            (click)="copyPublicUrl()"
+          >
+            <z-icon
+              [zType]="copiedUrl() === publicUrl() ? 'check' : 'copy'"
+              class="h-3 w-3 text-muted-foreground"
+            />
+          </button>
         </div>
       }
       <app-page-accounts
@@ -141,6 +154,12 @@ export class InvokeHintComponent {
   protected readonly dialogOpen = signal(false);
 
   /**
+   * The address copied last. Compared with the one on screen rather than held
+   * as a flag, so that opening another function drops the check mark by itself.
+   */
+  protected readonly copiedUrl = signal('');
+
+  /**
    * The origin is read from the browser, not hardcoded: the example has to work
    * as it stands on the instance it is shown from, not on a development host.
    */
@@ -155,6 +174,18 @@ export class InvokeHintComponent {
   /** Public because the editor reloads the open function, and the accounts with it. */
   reload(): void {
     this.pageAccounts()?.reload();
+  }
+
+  protected async copyPublicUrl(): Promise<void> {
+    const url = this.publicUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      this.copiedUrl.set(url);
+    } catch {
+      // Refused permission, or an insecure origin. The address is on screen and
+      // selectable either way, so there is nothing to report and nothing to fix.
+      this.copiedUrl.set('');
+    }
   }
 
   protected open(): void {

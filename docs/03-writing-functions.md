@@ -442,7 +442,7 @@ This is the fastest way to iterate on a function. You can also use `curl` for au
 
 The Editor tells you how, right under the name field: a line reading `POST /invoke/<your-function>`, and an **Example with curl** link next to it. The dialog it opens carries the whole call — the address of the instance you are looking at, the headers, a payload — ready to paste into a terminal. The key in it is a placeholder: a key's value is only ever shown once, when it is created, so you have to paste a real one in from the [API keys](06-api-keys-and-security.md) page.
 
-When the function is published by an active [public route](05-triggers.md#public-route) and the server serves public pages, a second line gives its public address — **Public page:** followed by the link, which opens the page in a new tab. That address takes no key. Nothing else changes: `POST /invoke/<your-function>` keeps answering to a key as before.
+When the function is published by an active [public route](05-triggers.md#public-route) and the server serves public pages, a second line gives its public address — **Public page:** followed by the link, which opens the page in a new tab, and an icon that copies the address to the clipboard. That address takes no key. Nothing else changes: `POST /invoke/<your-function>` keeps answering to a key as before.
 
 Renaming a function changes that URL. The Editor warns you as soon as the name field leaves the saved name: callers cabled on the old name get a `404`, while those cabled on the function's id keep working. The warning does not block the save — it tells you the price, it does not refuse the rename.
 
