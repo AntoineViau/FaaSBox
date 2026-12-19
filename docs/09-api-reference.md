@@ -171,7 +171,7 @@ Four endpoints write functions over HTTP, with an API key rather than a superuse
 - `script`, `packageJson`, `sampleBody` and `sampleHeaders` are **replaced whole**. `PUT` replaces the function: a field the body does not carry becomes empty. Sending only `script` therefore clears `packageJson`, and with it the dependencies — and clears the sample call along the way. Send the full set every time.
 - `sampleBody` and `sampleHeaders` are the **sample call** saved with the function: the request the Editor's Runner replays, and what someone opening the function sees without having to compose a call of their own. The body is sent as written — JSON, XML, a form, a signed payload — and the headers are a list of `{ "name", "value" }` whose **order is kept**. Write the call the function expects and it is documentation that runs. It is not a vault: everyone who can read the function reads its sample, so put the *shape* of a signed request there and never a live secret — those belong in `plainEnv`. Four header names are dropped from the envelope on the way in (see [The Rules for Headers and Query](03-writing-functions.md#the-rules-for-headers-and-query)); a sample may carry one and it is stored as sent, but it will not reach the function.
 - `triggers`, when present, is the complete set of triggers, not a patch. `active` defaults to `true` when omitted, `maxQueue` to `0` (no limit).
-- `kind` says what a trigger is: `"cron"` for a schedule, `"startup"` to fire once when the server comes up, `"route"` to **publish** the function at [`/f/{idOrName}`](#14-public-route) — anyone can then call it without a key. **Omitted, it reads as `"cron"`** — a body written before the other kinds existed still describes what it described. The rules are exclusive: a `cron` trigger must carry a `schedule` that parses, a `startup` or `route` trigger must carry **no** `schedule` at all, a function carries **one `route` at most** — active or not —, and any violation is a `400`. On a `route`, `payload`, `maxQueue`, `startupDelayMinutes` and `timezone` are stored and ignored.
+- `kind` says what a trigger is: `"cron"` for a schedule, `"startup"` to fire once when the server comes up, `"route"` to **publish** the function, and the files of its `public/` folder, at [`/f/{idOrName}`](#14-public-route) — anyone can then call it without a key. **Omitted, it reads as `"cron"`** — a body written before the other kinds existed still describes what it described. The rules are exclusive: a `cron` trigger must carry a `schedule` that parses, a `startup` or `route` trigger must carry **no** `schedule` at all, a function carries **one `route` at most** — active or not —, and any violation is a `400`. On a `route`, `payload`, `maxQueue`, `startupDelayMinutes` and `timezone` are stored and ignored.
 - `timezone` says which clock the five columns of `schedule` are read in. An **IANA zone name** — `Europe/Paris`, `Asia/Kolkata` — and nothing else: a zone the server cannot resolve is a `400`, and so are `Local`, `localtime` and `posixrules` even where the server *can* resolve them. None of the three names a place: `Local` is the timezone of the running process (`TZ`, else `/etc/localtime`), `localtime` is a link to that same file placed inside the zone database on some systems, and `posixrules` is whichever zone the operating system pinned there — absent from the database FaaSBox ships. Accepting any of them would make the trigger fire on the clock of the machine, so the same record would mean one thing on the host that wrote it and another on the host that runs it, with nothing in the record saying so. **Omitted or empty, it reads as `"UTC"`** — a body written before this field existed still describes what it described. It is ignored on a `startup` trigger, whose delay is counted from boot and has no wall clock.
 - `startupDelayMinutes` is how long after the server comes up a `startup` trigger fires. A whole number of minutes, `0` to `1439` (23h59); anything else is a `400`. It is ignored on a cron trigger.
 - A startup trigger is armed **at boot and only at boot**. Writing one through this route does not fire it and does not arm it on the running server — it waits for the next start. Cron triggers, by contrast, are picked up immediately.
@@ -535,8 +535,8 @@ Returns **one level** of the function's folder on disk. Never recursive.
     ```
 - Directories come first, then files, each group sorted by name.
 - `size` is carried by files, `entries` by directories. `entries` counts one level of that directory — it is there to tell you what you are about to walk into, and it is never a recursive total.
-- `writable: true` marks, at the root only, a file you may replace or delete through the endpoints below. The managed files never carry it.
-- A function whose folder does not exist yet — never invoked, no dependencies — returns `{"path": "", "entries": []}` at the root. Nothing there is not an error; a function that does not exist at all is a `404`.
+- `writable: true` marks a file you may replace or delete through the endpoints below: at the root, and in `public/` and its folders. The managed files never carry it, and neither does a file seen through a symbolic link to a folder: reading follows such a link, writing does not.
+- A function whose folder does not exist yet — never invoked, no dependencies — returns `{"path": "", "entries": []}` at the root, and `public` lists empty the same way until a first file is put there. Nothing there is not an error; a function that does not exist at all is a `404`.
 - **400** if the segment is not a usable identifier, if `path` leaves the function folder, or if `path` names a file rather than a directory.
 - **404** if the segment designates no function, or if `path` names something that does not exist.
 
@@ -549,8 +549,8 @@ Three endpoints on one path, `/api/faasbox/functions/{idOrName}/files/content`, 
 | Method | Effect | Codes |
 |---|---|---|
 | `GET` | Reads a file, or downloads it with `download=1` | `200`, `400`, `401`, `403`, `404`, `413`, `415` |
-| `PUT` | Uploads a file to the root of the folder | `200`, `201`, `400`, `401`, `403`, `404`, `409`, `413`, `507` |
-| `DELETE` | Deletes a file at the root of the folder | `204`, `400`, `401`, `403`, `404`, `409` |
+| `PUT` | Uploads a file to the root of the folder, or under `public/` | `200`, `201`, `400`, `401`, `403`, `404`, `409`, `413`, `507` |
+| `DELETE` | Deletes a file at the root of the folder, or under `public/` | `204`, `400`, `401`, `403`, `404`, `409` |
 
 `401` and `403` are the authentication's — a missing or wrong key, a key without `canManage` or out of scope. None of the refusals below uses them.
 
@@ -584,37 +584,44 @@ curl -X PUT \
   -H "X-API-Key: fbx_..." \
   --data-binary @data.csv \
   "https://your-instance.example.com/api/faasbox/functions/{idOrName}/files/content?path=data.csv"
+
+# a file of the site its public route serves
+curl -X PUT \
+  -H "X-API-Key: fbx_..." \
+  --data-binary @site.css \
+  "https://your-instance.example.com/api/faasbox/functions/{idOrName}/files/content?path=public/css/site.css"
 ```
 
-- **Query Parameters**: `path` (required), the **file name** — files are written at the root of the folder, never in a subfolder; `overwrite=1` to replace an existing file.
+- **Query Parameters**: `path` (required), either a **file name**, written at the root of the folder, or a path **under `public/`**, whose missing folders are created; `overwrite=1` to replace an existing file. No other folder can be written into.
 - **Body**: the file itself, raw. Not JSON, not multipart; the `Content-Type` is ignored. Up to `FAASBOX_MAX_UPLOAD_SIZE`, 32 MB by default, and within five minutes: the server closes a request still being read after that.
 - **Response**: `201` for a new file, `200` for a replacement:
     ```json
     { "path": "data.csv", "size": 1840, "modified": "2026-08-06T10:02:47Z", "replaced": false }
     ```
 
-The file lands at the root of the function's folder, where the function reads it from `import.meta.dir`. **It lives on the instance's disk only**: it is not in the database, nothing backs it up, and a host whose disk does not survive a redeployment loses it (see [10 - Deployment](10-deployment.md#persistence)). What it holds is yours: the server never looks inside, and refuses nothing but the names below. A `package-lock.json` or a `yarn.lock` you put there may be picked up by the next dependency install — your call, not a refusal.
+At the root of the folder, the function reads the file from `import.meta.dir`. Under `public/`, **anyone can read it** as soon as the function has an active [public route](#14-public-route). Files go up one request at a time, under the [rate limit](#rate-limits) of `/api/`: a script uploading a large site has to expect a `429`. **A file lives on the instance's disk only**: it is not in the database, nothing backs it up, and a host whose disk does not survive a redeployment loses it (see [10 - Deployment](10-deployment.md#persistence)). What it holds is yours: the server never looks inside, and refuses nothing but the names below. A `package-lock.json` or a `yarn.lock` you put there may be picked up by the next dependency install — your call, not a refusal.
 
-A name is free: spaces, accents, a leading dot are accepted. It only has to be the name of one file — no `/`, not `.` or `..`, no NUL byte, valid UTF-8, 255 bytes at most, what the filesystem accepts. Four names are refused because FaaSBox manages them itself — `index.ts`, `package.json` and `bun.lock`, written from the database, and `node_modules`, installed by FaaSBox — whatever their case, and so is any name starting with `.faasbox-`, which the server keeps for its own files. Edit the script and the dependencies through [Manage Functions](#3-manage-functions).
+A name is free: spaces, accents, a leading dot are accepted — though a name starting with a dot is not served from `public/`. Each name of a path only has to be one: not empty, not `.` or `..`, no NUL byte, valid UTF-8, 255 bytes at most, what the filesystem accepts. The path is refused rather than cleaned: `public/../index.ts` is a `400`. Four names are refused **at the root** because FaaSBox manages them itself — `index.ts`, `package.json` and `bun.lock`, written from the database, and `node_modules`, installed by FaaSBox — whatever their case; under `public/` they are ordinary files. A name starting with `.faasbox-`, which the server keeps for its own files, is refused at any depth. Edit the script and the dependencies through [Manage Functions](#3-manage-functions).
 
 | Code | Body | Meaning |
 |---|---|---|
 | `400` | `{"error": "missing path"}` | `path` is missing |
-| `400` | `{"error": "subdirectories are not supported"}` | `path` holds a `/` |
-| `400` | `{"error": "invalid name"}` | `path` is `.` or `..`, carries a NUL byte, is not UTF-8, or is past 255 bytes |
+| `400` | `{"error": "subdirectories are only supported under public/"}` | `path` holds a `/` and does not start with `public/` |
+| `400` | `{"error": "invalid name"}` | a name in `path` is empty, is `.` or `..`, carries a NUL byte, is not UTF-8, or is past 255 bytes |
 | `400` | `{"error": "reserved name"}` | the name is one FaaSBox manages |
 | `404` | `{"error": "Function not found"}` | the segment designates no function |
 | `409` | `{"error": "exists"}` | a file of that name exists and `overwrite=1` is absent |
 | `409` | `{"error": "directory"}` | a folder carries that name, with or without `overwrite` |
 | `409` | `{"error": "function directory is not a plain directory"}` | the function's folder has been replaced by a link; nothing is written |
+| `409` | `{"error": "parent folder is not a plain directory"}` | a folder on the way, `public/` included, is a file or a symbolic link; nothing is written |
 | `413` | `{"error": "too large", "limit": 33554432}` | the body is past the limit |
 | `507` | `{"error": "disk full"}` | the disk of the instance is full; nothing is written |
 
-The content is written to a temporary file next to the target, then renamed over it: a function reading the file while it is replaced keeps the old one, and the next read gets the new one whole. A refused or interrupted upload leaves nothing behind.
+The content is written to a temporary file next to the target, then renamed over it: a function reading the file while it is replaced keeps the old one, and the next read gets the new one whole. A refused or interrupted upload leaves no file behind; the folders it created under `public/` stay, empty.
 
 ### Deleting
 
-`DELETE .../files/content?path=data.csv` deletes a file at the root and answers `204`. There is no undo. A symbolic link is removed itself, never what it points at. The naming rule applies as for an upload: a reserved name is a `400`, a folder a `409` `directory`, and a file that is not there — or a function whose folder does not exist yet — a `404`.
+`DELETE .../files/content?path=data.csv` deletes a file at the root, `?path=public/css/site.css` one under `public/`, and both answer `204`. There is no undo. Folders stay, even empty. A symbolic link is removed itself, never what it points at; one met on the way to the file is a `409`, as for an upload. The naming rule applies as for an upload: a reserved name is a `400`, a folder a `409` `directory`, and a file that is not there — or a function whose folder does not exist yet — a `404`.
 
 ---
 
@@ -764,22 +771,22 @@ It is not a field of [Instance Mode](#12-instance-mode) on purpose: that endpoin
 ---
 
 ## 14. Public Route
-**Endpoint**: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}` — **on the pages host only**
+**Endpoint**: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}`, and `GET`, `HEAD` on what is under it — **on the pages host only**
 
 **No API key.** A function carrying [accounts](#16-protect-a-public-page) asks for HTTP Basic credentials (RFC 7617); one carrying none asks for nothing.
 
-Runs a function that a trigger of kind `"route"` publishes, for anyone who asks — or, on a protected page, for anyone who signs in — and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side.
+Runs a function that a trigger of kind `"route"` publishes, for anyone who asks — or, on a protected page, for anyone who signs in — and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side. The same trigger serves the files of the function's `public/` folder, without running anything: see [Files of the site](#files-of-the-site) below.
 
 - **Where**: only on the host [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) names, compared with the `Host` header as received. On that host nothing else answers — not the Editor, not `/api/`, not the admin, all `404`. On every other host, `/f/` answers `404` and runs nothing. Without the variable, no function is served: `/f/` answers `404` on every host and every method. A [demo instance](#what-a-demo-instance-refuses) serves it too, on `GET` and `HEAD`: the other methods answer `403` there, and no run is recorded in the execution history.
 - **Path Parameter**: `{idOrName}`, resolved by the [same rule](#which-one-the-segment-designates) as everywhere else.
 - **Request Body**: same rules as [Invoke a Function](#1-invoke-a-function) — valid UTF-8, `FAASBOX_MAX_BODY_SIZE` at most, `400` and `413` otherwise.
-- **What the function receives**: the same envelope as `/invoke`, with `"trigger": "route"`, the method used, and `path` set to `/f/{idOrName}`. `x-api-key`, `authorization`, `cookie` and `proxy-authorization` are removed. On a protected page, `"user"` carries the name the visitor signed in with; the password never enters.
+- **What the function receives**: the same envelope as `/invoke`, with `"trigger": "route"`, the method used, and `path` set to the path asked for, `/f/{idOrName}` or `/f/{idOrName}/`. `x-api-key`, `authorization`, `cookie` and `proxy-authorization` are removed. On a protected page, `"user"` carries the name the visitor signed in with; the password never enters.
 - **Response**: what the function's [response envelope](03-writing-functions.md#serving-a-public-page) says — its status, its headers, its body as is. `Content-Length` is computed by the server. No `content-type` means `text/plain; charset=utf-8`.
 - **`OPTIONS`** never reaches the function: the server's CORS layer answers a preflight with `204` itself. A response to a request carrying `Origin` gets `Access-Control-Allow-Origin: *`, which the function's own `headers` may override.
 - **Error Codes** — every body is fixed or names one of the server's own rules, never what the function wrote:
     - `400`: The request body is not valid UTF-8.
-    - `401`: `{"error":"authentication required"}` with `WWW-Authenticate: Basic realm="{idOrName}", charset="UTF-8"` — the page is protected, and the request carried no credentials, malformed ones, an unknown name or a wrong password. The four are indistinguishable on purpose. The function does not run, no execution slot is taken, and nothing is logged. Nothing limits the number of attempts.
-    - `404`: `{"error":"not found"}` — no such function, no **active** route on it, or a malformed segment. The three are indistinguishable on purpose, and none of them is logged. A protected page that does not exist answers `404` too, before any credential is weighed.
+    - `401`: `{"error":"authentication required"}` with `WWW-Authenticate: Basic realm="{idOrName}", charset="UTF-8"` — the page is protected, and the request carried no credentials, malformed ones, an unknown name or a wrong password. The four are indistinguishable on purpose. The function does not run, no execution slot is taken, and nothing is written to the execution logs. Nothing limits the number of attempts.
+    - `404`: `{"error":"not found"}` — no such function, no **active** route on it, or a malformed segment. The three are indistinguishable on purpose, and none of them is written to the execution logs. A protected page that does not exist answers `404` too, before any credential is weighed.
     - `413`: Request body too large.
     - `429`: Every execution slot is taken. `/f/` shares them with `/invoke` and the triggers (`FAASBOX_MAX_CONCURRENCY`).
     - `500`: `{"error":"function failed"}` — the function threw, exited non-zero, or its dependencies could not be installed.
@@ -793,6 +800,28 @@ curl -i https://pages.example.com/f/hello?name=Ada
 curl -i -u alice:s3cret https://pages.example.com/f/dashboard
 ```
 
+### Files of the site
+
+| Request | Answer |
+|---|---|
+| any method, `/f/{idOrName}` | the function |
+| `GET`, `HEAD` `/f/{idOrName}`, when the function has **no script** and `public/index.html` exists | `301` to `{idOrName}/` |
+| `GET`, `HEAD` `/f/{idOrName}/` | `public/index.html`, or the function when there is none |
+| `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}/` | the function |
+| `GET`, `HEAD` `/f/{idOrName}/css/site.css` | `public/css/site.css`, or `404` |
+| `GET`, `HEAD` `/f/{idOrName}/blog/` | `public/blog/index.html`, or `404` |
+| `GET`, `HEAD` `/f/{idOrName}/blog`, when `public/blog` is a folder | `301` to `blog/` |
+| any other method below `/f/{idOrName}/` | `404` |
+
+- **Nothing runs below `/f/{idOrName}/`.** A path that names no file is a `404` from the server. No execution slot is taken, nothing is written to the [execution logs](07-execution-logs.md), and a file is served while every slot is busy.
+- **The two redirects are relative** and keep the query string.
+- **Not served**, all `404`: anything outside `public/`, a name starting with a dot — except `.well-known` at the top of `public/` —, a symbolic link that leaves `public/`, anything that is not a regular file, the content of a folder without an `index.html`. When `public` itself is a symbolic link, nothing is.
+- **Caching**: a file carries an `ETag`, a `Last-Modified` and `Cache-Control: no-cache`, so a browser keeps it and asks every time whether it changed; `If-None-Match` on an unchanged file answers `304`. The redirects carry the same `Cache-Control`. On a protected page it is `private, no-cache`. `Range` requests answer `206`.
+- **Content type**: from the extension, or from the first bytes when the extension is unknown.
+- **Not in a frame on another site**: a file carries `X-Frame-Options: SAMEORIGIN`, which cannot be lifted. A function can override that header for its own page, in its response envelope.
+- **On a protected page**, every address above answers the same `401` without valid credentials, whether or not a file is there.
+- **Codes**: `200`, `206`, `301`, `304`, `401`, `404`, `416` for a range past the end of the file, and `500` with `{"error":"cannot read the file"}` when the server is short of a resource of its own. A download that takes more than five minutes is cut.
+
 ---
 
 ## 15. Agent Guide
@@ -802,7 +831,7 @@ curl -i -u alice:s3cret https://pages.example.com/f/dashboard
 
 The guide an AI agent reads when it holds an API key but no MCP client — see [Without MCP](13-ai-agents.md#without-mcp-a-key-and-llmstxt). Markdown, served as `text/plain; charset=utf-8`, opening on the instance's title and a quoted summary, as the [llms.txt](https://llmstxt.org) proposal lays out.
 
-- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the four on a function's files (sections 9 and 10), the three on the accounts of its page (section 16), the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
+- **What it carries**: how to call this instance — the `X-API-Key` header, the `canManage` flag —, the routes of sections 1 to 4 with their bodies and the codes that matter, the four on a function's files (sections 9 and 10) and where the ones under `public/` are served, the three on the accounts of its page (section 16), the contract for writing a function, and where this instance serves its [public pages](#14-public-route), or the fact that it serves none. The contract is the text the [MCP endpoint](#5-mcp-endpoint) hands a session, except for its last point: there, the tool merges what the agent left out; here, `PUT` replaces the whole function, and the guide says so.
 - **What it leaves out**: the server version, which is not public (see [Instance Version](#13-instance-version)), and any address taken from the request. Its paths are relative to wherever it was fetched from.
 - **Composed once, at startup**: it follows the version of the server answering, and the instance name and the pages host the server was started with.
 - **Where**: on every host but the pages host, which serves `/f/` and nothing else. A demo instance serves it too; nothing it describes can be written there.

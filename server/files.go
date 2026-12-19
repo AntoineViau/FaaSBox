@@ -39,9 +39,9 @@ var maxFileView = envInt("FAASBOX_MAX_FILE_VIEW", defaultMaxFileView)
 // Entries by directories, so each is a pointer: a pointer keeps a zero-byte file
 // reporting "size": 0 while leaving the field out where it means nothing.
 //
-// Writable marks, at the root only, what the writing side accepts to replace or
-// delete. The decision is checkFileName's, so the listing cannot promise what the
-// write refuses.
+// Writable marks what the writing side accepts to replace or delete: files of
+// the root, and of public/ and its folders. The decision is the writing side's
+// own (markWritable), so the listing cannot promise what the write refuses.
 type fileEntry struct {
 	Name     string `json:"name"`
 	Dir      bool   `json:"dir"`
@@ -68,18 +68,20 @@ type fileView struct {
 //
 // A function that was never invoked and declares no dependencies may have no
 // directory on disk yet. That is not an error: the root listing comes back
-// empty, which is the truth. A function that does not exist is a refusal, and
-// scopedFunction says so before the disk is touched.
+// empty, which is the truth. So does public/ when nobody created it: a first
+// file is uploaded into it from there. A function that does not exist is a
+// refusal, and scopedFunction says so before the disk is touched.
 func listFunctionFiles(app core.App, functionsDir string, allowed []string, idOrName, rel string) (fileListing, error) {
 	fn, err := scopedFunction(app, allowed, idOrName)
 	if err != nil {
 		return fileListing{}, err
 	}
 
+	level := normalizeRel(rel)
 	dir, err := resolveReadPath(functionsDir, fn.Id, rel)
 	if err != nil {
-		if errors.Is(err, errFileNotFound) && normalizeRel(rel) == "" {
-			return fileListing{Path: "", Entries: []fileEntry{}}, nil
+		if errors.Is(err, errFileNotFound) && (level == "" || level == publicDir) {
+			return fileListing{Path: level, Entries: []fileEntry{}}, nil
 		}
 		return fileListing{}, err
 	}
@@ -96,12 +98,28 @@ func listFunctionFiles(app core.App, functionsDir string, allowed []string, idOr
 	if err != nil {
 		return fileListing{}, err
 	}
-	if normalizeRel(rel) == "" {
-		for i := range entries {
-			entries[i].Writable = !entries[i].Dir && checkFileName(entries[i].Name) == nil
-		}
+	markWritable(entries, functionsDir, fn.Id, level)
+	return fileListing{Path: level, Entries: entries}, nil
+}
+
+// markWritable sets the flag on the files of one level, by asking the writing
+// side twice: whether it accepts the path, and whether it can enter the level.
+// The second is not a formality — reading follows the links inside the
+// directory, writing follows none, and a folder reached through one would be
+// shown as writable when every write there is refused.
+func markWritable(entries []fileEntry, functionsDir, functionId, level string) {
+	prefix := ""
+	if level != "" {
+		prefix = level + "/"
 	}
-	return fileListing{Path: normalizeRel(rel), Entries: entries}, nil
+	dir, err := openFunctionFolder(functionsDir, functionId, level, false)
+	if err != nil {
+		return
+	}
+	dir.Close()
+	for i := range entries {
+		entries[i].Writable = !entries[i].Dir && checkFilePath(prefix+entries[i].Name) == nil
+	}
 }
 
 // readLevel lists one directory level — never a walk. Directories come first,

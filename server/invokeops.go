@@ -105,7 +105,7 @@ type invokeOutcome struct {
 // path says how the segment resolves, what stdout must be and whether the run
 // is recorded (invocationPath).
 // in carries the envelope stdin receives and the trigger the log entry records.
-// Both are built by the caller — invoke.go and pages.go from the request they
+// Both are built by the caller — invoke.go and pagehandler.go from the request they
 // hold, mcptools.go from an agent's arguments — because only the caller knows
 // what shape the call had. This file stays what it was: the verb, with no
 // request in sight.

@@ -172,7 +172,7 @@ A function with a **public route** trigger ([05 - Triggers](05-triggers.md#publi
 https://<pages host>/f/<name-or-id>
 ```
 
-It is the one way into a function that asks for no key: a page for a browser, a webhook from a sender that cannot set `X-API-Key`, a redirect. It is served only on the host `FAASBOX_PAGES_URL` names, never beside the Editor — see [10 - Deployment](10-deployment.md#serving-public-pages) for why.
+It is the one way into a function that asks for no key: a page for a browser, a webhook from a sender that cannot set `X-API-Key`, a redirect. A page made of files that never change — HTML, stylesheets, images, fonts — needs no code at all: see [Serving a Site from `public/`](#serving-a-site-from-public). It is served only on the host `FAASBOX_PAGES_URL` names, never beside the Editor — see [10 - Deployment](10-deployment.md#serving-public-pages) for why.
 
 On that route `stdout` is not wrapped in `{function, result}`: it **describes the response**, in an envelope that mirrors the one on `stdin`.
 
@@ -240,6 +240,33 @@ A few things are not refused, but do not do what you might expect:
 - **`204` and `304` carry no body.** Whatever `body` holds is dropped, as HTTP requires.
 - **`OPTIONS` never reaches the function.** A CORS preflight is answered by the server itself with `204`. A response to a cross-origin request carries `access-control-allow-origin: *`, which the function may override in its `headers` on a simple request.
 - **`HEAD`** runs the function like a `GET`; the body is dropped on the way out.
+
+### Serving a Site from `public/`
+
+Put files in the `public/` folder of a function, and its public route serves them as they are, at the function's address followed by their path:
+
+| File | Address |
+| ---- | ------- |
+| `public/index.html` | `https://<pages host>/f/<name-or-id>/` |
+| `public/css/site.css` | `https://<pages host>/f/<name-or-id>/css/site.css` |
+| `public/blog/index.html` | `https://<pages host>/f/<name-or-id>/blog/` |
+
+Nothing runs: the server reads the file itself. A page with twenty images costs no execution slot and writes no execution log, where producing each of them from a function would take twenty runs.
+
+**To publish a site**, create a function, leave its script empty, add a [public route](05-triggers.md#public-route), and upload the files — from the [Files tab](#putting-files-there), with the [file endpoints](09-api-reference.md#uploading), or by asking an AI agent. Files go up one at a time; folders are created as needed. Uploads share the [rate limit](06-api-keys-and-security.md#5-rate-limiting) of `/api/`, 300 requests per 10 seconds by default, which a script sending a large site has to respect. A site is not replaced as a whole either: a visitor who comes while you upload can see some files old and some new.
+
+**Link with relative paths.** Your site lives under `/f/<name-or-id>/`, not at the root of the host. Write `css/site.css` or `../img/logo.png`; a link starting with `/`, like `/css/site.css`, leaves your site and answers `404`. Site generators often write links that start with `/`: look for a setting called *base*, *base URL* or *public path*, and give it a relative value (`./` for Vite) or `/f/<name>/`.
+
+**Everything in `public/` is public.** Whoever can open the page can read every file of the folder, linked or not. Never put a secret, a database or a source file there — and remember that whatever your function writes into `public/` is published too. Accounts protect the files along with the page ([Protecting the Page with Accounts](05-triggers.md#protecting-the-page-with-accounts)).
+
+Four rules complete the picture:
+
+- **Names starting with a dot are not served**: `.env` or `.git` answer `404`. The one exception is `.well-known/` at the top of `public/`, where `security.txt` and proofs of domain ownership live.
+- **A folder is never listed.** Without an `index.html`, it answers `404`. A path that names no file answers `404` too: your function does not run for it.
+- **A function can have both a script and a site.** `/f/<name>` runs the function, and `/f/<name>/`, with its slash, shows `public/index.html`. Without that file, `/f/<name>/` runs the function as well. `POST`, `PUT`, `PATCH` and `DELETE` on either address always reach the function.
+- **Without a script, both addresses show the site**: `/f/<name>` redirects to `/f/<name>/`.
+
+There is no rewriting for single-page applications: an address your client-side router invented answers `404` when it is opened directly. Use a router that keeps its state after a `#`.
 
 ### When It Fails
 
@@ -357,13 +384,13 @@ Two files are shown differently:
 
 ### Putting Files There
 
-At the root of the folder, the tab also takes files of your own — a CSV, a JSON file, a prepared SQLite database, an image — for your function to read. **Upload** sends one; uploading a name that already exists asks before replacing it. A file the server marks as yours shows a **Delete** button next to **Download**, and deleting has no undo.
+At the root of the folder, the tab also takes files of your own — a CSV, a JSON file, a prepared SQLite database, an image — for your function to read. The `public/` folder takes files too, for anyone to read: they are the ones a public route [serves as a site](#serving-a-site-from-public). The **public/** button of the root leads there, even before the folder exists; the first upload creates it. **Upload** sends a file into the folder you are looking at; uploading a name that already exists asks before replacing it. A file the server marks as yours shows a **Delete** button next to **Download**, and deleting has no undo.
 
 ```typescript
 const csv = await Bun.file(import.meta.dir + "/data.csv").text();
 ```
 
-A name is yours to choose — spaces, accents, a leading dot — as long as it is the name of one file: no `/`, 255 bytes at most. Four names are refused, because FaaSBox writes or installs them itself: `index.ts`, `package.json`, `bun.lock` and `node_modules`, whatever their case — and so is any name starting with `.faasbox-`. Editing the managed files stays where it belongs: `index.ts` in the **Script** tab, `package.json` in its own; emptying `node_modules` is not something you ask for here, saving a `package.json` is what triggers an install. A file is uploaded up to 32 MB by default (`FAASBOX_MAX_UPLOAD_SIZE`). Uploading goes to the root only: the button is disabled in a subfolder.
+A name is yours to choose — spaces, accents, a leading dot — up to 255 bytes. Four names are refused at the root, because FaaSBox writes or installs them itself: `index.ts`, `package.json`, `bun.lock` and `node_modules`, whatever their case. In `public/` they are ordinary names. Any name starting with `.faasbox-` is refused everywhere. Editing the managed files stays where it belongs: `index.ts` in the **Script** tab, `package.json` in its own; emptying `node_modules` is not something you ask for here, saving a `package.json` is what triggers an install. A file is uploaded up to 32 MB by default (`FAASBOX_MAX_UPLOAD_SIZE`). Uploading goes to the root, or to `public/` and the folders in it: the button is disabled anywhere else. The tab does not create folders inside `public/`; the [upload endpoint](09-api-reference.md#uploading) and an AI agent do, from the path they are given.
 
 **An uploaded file lives on the instance's disk, and only there.** It is not stored in the database and nothing backs it up: it lasts as long as that disk does. On a host that keeps the disk between restarts — a server of your own, or a container with a [persistent volume on the functions folder](10-deployment.md#persistence) — it stays. On a platform that hands you a fresh disk at every deployment, it is gone after the next one, and a function reading it fails until you upload it again. Backing it up is yours to arrange, like any file on a server.
 

@@ -40,7 +40,8 @@ with nothing to install:
 Build paths from import.meta.dir: the working directory is the root of all
 functions, not the function's own folder. Concurrent invocations are concurrent
 processes, so let SQLite do the locking. Files can also be put in that folder
-from outside, at its root — a CSV, a JSON file, a prepared database — and the
+from outside, at its root or under its public/ folder — a CSV, a JSON file, a
+prepared database at the root, the files of a site under public/ — and the
 function reads them the same way. That folder is deleted with the function, and
 FaaSBox neither backs it up nor restores it, uploaded files included: they live
 on the instance's disk only, and a host whose filesystem does not survive a
@@ -103,7 +104,15 @@ What you need to know before writing one:
    On that route stdout must be a response envelope — {"status","headers","body"},
    "body" a string and required — or the caller gets a 502. A function has one
    route at most; a second is refused. Add one only when the user asked for a
-   public endpoint.`
+   public endpoint.
+
+   The same trigger publishes the function's public/ folder: each file answers
+   at /f/{idOrName}/ followed by its path, without running the function, and
+   public/index.html answers at /f/{idOrName}/ itself. A site needs no script at
+   all. Everything under public/ is readable by anyone: never put a secret, a
+   database or a source file there. Link between files with relative paths — a
+   path starting with "/" leaves the site. Names starting with a dot are not
+   served, and a path that names no file is a 404, never a run.`
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.
@@ -123,7 +132,8 @@ the startup log of the server says why. A "route" trigger is stored but
 publishes nothing, and /f/ answers 404, until they are turned on. Say so rather
 than handing out an address.`
 	}
-	return `Public pages on this instance are served at ` + pages.Origin + `: a function
-published by a "route" trigger answers at ` + pages.Origin + `/f/{idOrName},
-and nowhere else. Give the user that address once you have published one.`
+	return `Public pages on this instance are served at ` + pages.Origin + `: what a
+"route" trigger publishes answers at ` + pages.Origin + `/f/{idOrName}/,
+whether it is a site or a function. Give the user that address, trailing slash
+included, once you have published one.`
 }

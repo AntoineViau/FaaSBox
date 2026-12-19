@@ -3,8 +3,8 @@
  *
  * `size` is carried by files and `entries` by directories, so each is optional:
  * the server leaves out the one that means nothing for that kind of entry.
- * `entries` counts one level, never a walk. `writable` marks, at the root only,
- * what an upload may replace and what may be deleted.
+ * `entries` counts one level, never a walk. `writable` marks what an upload may
+ * replace and what may be deleted: files at the root, and under `public/`.
  */
 export interface FunctionFileEntry {
   name: string;

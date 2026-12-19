@@ -80,14 +80,15 @@ is why the pair exists at all — a tool has no request to read.
 - `manage.go` / `manageops.go` / `managetriggers.go`: The four management routes, the verbs behind them, and the triggers a write carries.
 - `logs.go` / `logsread.go`: Writing and pruning execution logs, and reading them back through the API.
 - `functions.go`: The functions collection and disk sync.
-- `files.go` / `fileswrite.go` / `filesconfine.go` / `fileserrors.go` / `fileshttp.go`: A function's folder on disk — listing and reading it, uploading and deleting files at its root, keeping both inside the folder, the refusals they answer with, and the four routes.
+- `files.go` / `fileswrite.go` / `filesconfine.go` / `fileserrors.go` / `fileshttp.go`: A function's folder on disk — listing and reading it, uploading and deleting files at its root and under `public/`, keeping both inside the folder, the refusals they answer with, and the four routes.
 - `deps.go` / `depsstate.go` / `depsstartup.go`: Running `bun install`, recording its outcome on the record, and reinstalling at startup.
+- `pages.go` / `pagehandler.go` / `pagestatic.go`: The public route `/f/` — the host it is kept to and the functions it opens, answering a visitor with the page a function prints, and serving the files of a function's `public/` folder without running anything.
 - `pageaccounts.go` / `pageaccountshttp.go`: The accounts that protect a function's public page — their collection, the rules a username and a password are held to, the three verbs and their refusals — and the three routes.
 
 **Credentials**
 
 - `apikeys.go`: Middleware, hashing and scope enforcement.
-- `pageauth.go`: What a visitor of a protected page has to show — the Basic Auth check `/f/` runs before anything else.
+- `pageauth.go` / `pageauthcache.go`: What a visitor of a protected page has to show — the Basic Auth check `/f/` runs before anything else — and the memory of the passwords it accepted in the last five minutes.
 - `crypto.go` / `cryptofields.go`: The cipher and the two subkeys derived from `FAASBOX_ENCRYPTION_KEY` — one that encrypts, one that computes the keyed fingerprints the server looks a row up by — and where each encrypted column lives: the hooks that seal them on the way in, the hook that stamps those fingerprints, the enrichment that opens them for a response, and the accessors the server reads them through.
 - `ratelimit.go`: Turning PocketBase's rate limiter on at startup, without writing its rules.
 - `superuser.go`: Seeding the superuser from `SUPERUSER_EMAIL` and `SUPERUSER_PASSWORD` on an instance that has none, and `SUPERUSER_RESET`, which imposes them again.

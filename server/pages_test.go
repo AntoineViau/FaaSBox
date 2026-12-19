@@ -183,15 +183,21 @@ func wiredPagesScenario(app *tests.TestApp, dir string, cfg pagesConfig, showcas
 	s.TestAppFactory = func(t testing.TB) *tests.TestApp { return app }
 	s.DisableTestAppCleanup = true
 	s.BeforeTestFunc = func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-		if showcase {
-			e.Router.BindFunc(refuseWrites)
-		}
-		mountPages(e, cfg, dir, showcase)
-		registerFaaSRoutes(app, e, dir)
-		e.Router.GET("/_/{path...}", func(re *core.RequestEvent) error { return re.String(200, "admin") })
-		e.Router.GET("/{path...}", func(re *core.RequestEvent) error { return re.String(200, "spa") })
+		wirePages(app, e, dir, cfg, showcase)
 	}
 	return &s
+}
+
+// wirePages is that wiring itself, shared with the site tests
+// (pagestatic_test.go), which play many requests against one router.
+func wirePages(app *tests.TestApp, e *core.ServeEvent, dir string, cfg pagesConfig, showcase bool) {
+	if showcase {
+		e.Router.BindFunc(refuseWrites)
+	}
+	mountPages(e, cfg, dir, showcase)
+	registerFaaSRoutes(app, e, dir)
+	e.Router.GET("/_/{path...}", func(re *core.RequestEvent) error { return re.String(200, "admin") })
+	e.Router.GET("/{path...}", func(re *core.RequestEvent) error { return re.String(200, "spa") })
 }
 
 // --- The host gate ---
@@ -236,13 +242,14 @@ func TestPagesHostGate_OnlyFAnswersOnThePagesHost(t *testing.T) {
 	}
 }
 
-// TestPagesHostGate_OnlyOneSegment covers the paths under /f/ that no
-// /f/{name} route matches: without the gate they would reach the SPA catch-all,
-// which is the editor served from the exposed origin. /f%2Fpage is the one a
-// reading of the decoded path would let through: ServeMux sees a single
-// segment, "f/page", that only the catch-all matches.
-func TestPagesHostGate_OnlyOneSegment(t *testing.T) {
-	for _, path := range []string{"/f/", "/f/page/", "/f/page/extra", "/f%2Fpage"} {
+// TestPagesHostGate_PathsThatNameNoPage covers the paths under /f/ that
+// designate no function: without the gate the first two would reach the SPA
+// catch-all, which is the editor served from the exposed origin. /f%2Fpage is
+// the one a reading of the decoded path would let through: ServeMux sees a
+// single segment, "f/page", that only the catch-all matches. /f/page%2Fextra is
+// one segment too, which no function can be called.
+func TestPagesHostGate_PathsThatNameNoPage(t *testing.T) {
+	for _, path := range []string{"/f/", "/f%2Fpage", "/f/page%2Fextra"} {
 		app, dir, _ := pagesApp(t, echoPageScript)
 		pagesScenario(app, dir, tests.ApiScenario{
 			Name:               path + " on the pages host",

@@ -4,14 +4,16 @@ import (
 	"crypto/subtle"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// What a visitor of a protected page has to show. pageHandler (pages.go) reads
-// the Authorization header and answers; the deciding is here, callable without
-// a request, on the cut manage.go and manageops.go follow.
+// What a visitor of a protected page has to show, for the function and for the
+// files of its public/ alike. admitVisitor (pagehandler.go) reads the Authorization
+// header and answers; the deciding is here, callable without a request, on the
+// cut manage.go and manageops.go follow.
 //
 // Two decisions of the user frame it, and are not oversights: there is no
 // limiter and no lockout against brute force, and no guard against a page
@@ -37,6 +39,11 @@ var dummyPasswordHash = sync.OnceValue(func() []byte {
 	return hash
 })
 
+// comparePassword is bcrypt's comparison. It is a variable so that a test can
+// count what a request costs: a verification remembered by pageauthcache.go is
+// one that does not come through here.
+var comparePassword = bcrypt.CompareHashAndPassword
+
 // authenticatePageVisitor decides whether a visitor may open the page of a
 // function, given what r.BasicAuth() read off the request.
 //
@@ -53,6 +60,12 @@ var dummyPasswordHash = sync.OnceValue(func() []byte {
 // refusals cost one bcrypt comparison. A password past bcrypt's limit can match
 // no stored one, which never exceeds it, and it is refused after the same
 // comparison.
+//
+// A comparison that succeeded is remembered for a few minutes
+// (pageauthcache.go); one that failed never is, so every refusal pays bcrypt.
+// The key is computed for an unknown name too, over the dummy hash: its cost
+// grows with the password sent, and skipping it would tell a known name from an
+// unknown one to whoever sends a very long one.
 func authenticatePageVisitor(app core.App, functionId, user, pass string, ok bool) (string, error) {
 	records, err := functionPageAccounts(app, functionId)
 	if err != nil {
@@ -73,13 +86,18 @@ func authenticatePageVisitor(app core.App, functionId, user, pass string, ok boo
 		}
 	}
 
-	hash := dummyPasswordHash()
+	accountId, hash := "", dummyPasswordHash()
 	if match != nil {
-		hash = []byte(match.GetString("passwordHash"))
+		accountId, hash = match.Id, []byte(match.GetString("passwordHash"))
 	}
-	compared := bcrypt.CompareHashAndPassword(hash, []byte(pass))
+	login := verifiedPageLogins.key(accountId, string(hash), pass)
+	if match != nil && verifiedPageLogins.holds(login, time.Now()) {
+		return user, nil
+	}
+	compared := comparePassword(hash, []byte(pass))
 	if match == nil || compared != nil || len(pass) > maxPasswordBytes {
 		return "", errPageAuthRequired
 	}
+	verifiedPageLogins.remember(login, time.Now())
 	return user, nil
 }

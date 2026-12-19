@@ -63,7 +63,7 @@ type mcpTrigger struct {
 	Payload  any    `json:"payload,omitempty" jsonschema:"the JSON handed to the function at each firing; it reaches the function as the body field of the envelope on stdin, as a string"`
 	Active   *bool  `json:"active,omitempty" jsonschema:"whether the trigger fires; defaults to true when omitted"`
 	MaxQueue int    `json:"maxQueue,omitempty" jsonschema:"how many runs of this trigger may exist at once, waiting plus running; 0 means no limit"`
-	Kind     string `json:"kind,omitempty" jsonschema:"cron for a scheduled trigger, startup to fire once when the server comes up, route to serve the function to anyone without a key at /f/{idOrName} on the pages host; defaults to cron when omitted"`
+	Kind     string `json:"kind,omitempty" jsonschema:"cron for a scheduled trigger, startup to fire once when the server comes up, route to serve the function to anyone without a key at /f/{idOrName} on the pages host, and with it every file of its public/ folder; defaults to cron when omitted"`
 	// The delay is a whole number of minutes rather than a duration string: it is
 	// what the column holds, and what the bound is expressed in.
 	StartupDelayMinutes int    `json:"startupDelayMinutes,omitempty" jsonschema:"on a startup trigger, how long after the server comes up it fires, in minutes, from 0 to 1439"`

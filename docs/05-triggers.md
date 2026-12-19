@@ -158,25 +158,30 @@ A startup run is a run like any other: it writes an entry to `faasbox_logs` with
 A cron or startup trigger runs the function for nobody. A **public route** does the opposite: it lets **anyone** run it, without a key and without a session, at
 
 ```
-https://<pages host>/f/<name-or-id>
+https://<pages host>/f/<name-or-id>/
 ```
 
-That is what a page for a browser needs, and a webhook from a sender that cannot be told to set `X-API-Key` (Stripe, for one), and a link that redirects. Pick **Public route** on a trigger row and the panel shows the public URL, clickable, under a warning saying exactly that: the function answers whoever has the address. Once the route is active and saved, the same address also shows under the function's name, below `POST /invoke/<name>`.
+The same route publishes the function's `public/` folder: every file in it is served at that address followed by its path, without running anything, and `public/index.html` answers at the address itself. There is no second switch — **everything in `public/` is readable by anyone as soon as the route is active**. See [Serving a Site from `public/`](03-writing-functions.md#serving-a-site-from-public).
+
+Give the address with its trailing slash, as the Editor shows it: it is right for a site and for a function alike. Without the slash, `/f/<name-or-id>` runs the function; when the function has no script and `public/index.html` exists, it redirects to the address with the slash instead.
+
+That is what a page for a browser needs, and a webhook from a sender that cannot be told to set `X-API-Key` (Stripe, for one), and a link that redirects. Pick **Public route** on a trigger row and the panel shows the public URL, clickable, under a warning saying exactly that: the function answers whoever has the address, and the files of its `public/` folder can be read by them. Once the route is active and saved, the same address also shows under the function's name, below `POST /invoke/<name>`.
 
 - **What the function receives** is the HTTP envelope, with `"trigger": "route"` and the method the visitor used — `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`. The four headers that carry credentials are stripped as on every other path.
+- **Files win over the function at the address with the slash.** A `GET` there shows `public/index.html` when it exists, and runs the function otherwise. The other methods always reach the function, so a form posting back to its own page works. Below that address there are only files: a path that names none answers `404`, and the function does not run.
 - **What it must print** is a response envelope — status, headers, body — and not a free result: see [Serving a Public Page](03-writing-functions.md#serving-a-public-page).
-- **Switching it off or deleting it unpublishes the function** at the next request: `/f/` then answers `404`, exactly as for a function that does not exist.
+- **Switching it off or deleting it unpublishes the function and its files** at the next request: `/f/` then answers `404`, exactly as for a function that does not exist.
 - **A function has one public route at most.** Once a trigger is the route, saved or not, the **Public route** option is closed on the others and says so; the server refuses a second one too, whoever writes it. To move the route to another trigger, change the first one **and save it** before picking the route on the second.
 - **It follows the function** like any trigger: a rename moves the page to the new name — the id keeps working — and deleting the function deletes the route.
 - A route carries no schedule (the server refuses one), and its payload, max queue, delay and timezone are ignored: what the function is handed is the request.
 
 The pages are served on a host of their own, declared by `FAASBOX_PAGES_URL`, and never next to the Editor. On an instance where that variable is not set, the option is greyed out and says why, and a public route already saved is shown as **not served**: `/f/` answers `404`, and the route is kept and starts serving once the pages are turned on. See [10 - Deployment](10-deployment.md#serving-public-pages). A [demo instance](15-demo-mode.md) serves its pages too, on `GET` and `HEAD` only, and records none of their runs; its routes show their address, and nothing in them can be edited.
 
-A public route runs in the same execution slots as everything else. A visitor who keeps them busy makes `/invoke` answer `429` and makes scheduled runs wait; there is no separate quota for `/f/` and no rate limit on it.
+A function run by a public route takes one of the same execution slots as everything else. A visitor who keeps them busy makes `/invoke` answer `429` and makes scheduled runs wait; there is no separate quota for `/f/` and no rate limit on it. A file of `public/` takes no slot: it is served even when they are all busy.
 
 ### Protecting the Page with Accounts
 
-A public page answers whoever has its address. To keep one for a few people — an internal page, a dashboard, a tool for a client — give it **accounts**: a username and a password each. As soon as a function carries one, its page asks every visitor to sign in (HTTP Basic authentication), and the browser shows its own login prompt. With no account, the page is open to anyone again.
+A public page answers whoever has its address. To keep one for a few people — an internal page, a dashboard, a tool for a client — give it **accounts**: a username and a password each. As soon as a function carries one, its page **and every file of its `public/` folder** ask every visitor to sign in (HTTP Basic authentication), and the browser shows its own login prompt. With no account, the page is open to anyone again.
 
 The **Page access** section sits in the banner under the function's name, right below its public address, whatever tab is open. It shows up as soon as an active public route is saved, or once the function already carries an account — pages served or not. It says whether the page is **open to anyone who has the address** or **protected**, and by how many accounts. The accounts themselves stay folded until you ask: **Protect with accounts (Basic Auth)** on an open page, **Manage accounts** on a protected one, and **Hide accounts** folds them again.
 
@@ -188,13 +193,14 @@ The **Page access** section sits in the banner under the function's name, right 
 
 The function learns who signed in: its envelope carries the name in `"user"` ([The Input Envelope](03-writing-functions.md#the-input-envelope)). The password never reaches it, nor the execution log.
 
-A visitor who cannot sign in — no credentials, a wrong password, an unknown name — gets the same `401`, and the function does not run: nothing is written to the execution log, and no execution slot is taken. A page that does not exist still answers `404`, accounts or not; so someone trying names can tell that a protected page exists, without seeing anything of it.
+A visitor who cannot sign in — no credentials, a wrong password, an unknown name — gets the same `401`, and the function does not run: nothing is written to the execution log, and no execution slot is taken. A file that does not exist in `public/` answers that same `401`: nothing tells a visitor who is not signed in which files are there. A page that does not exist still answers `404`, accounts or not; so someone trying names can tell that a protected page exists, without seeing anything of it.
 
 What to know before relying on it:
 
 - **There is no sign-out.** Basic authentication has none: the browser keeps the credentials until it is closed.
 - **Each page asks for its own credentials.** The browser keeps them per page, so a visitor signed in to one page is asked again on the next.
 - **Serve the pages over HTTPS.** The password travels with every request; over plain `http://`, anyone on the network can read it. FaaSBox does not check this: it is the job of whatever serves the pages host.
+- **A password that was accepted is remembered for five minutes**, in memory and in a form nobody can read it back from, so that a page made of many files does not pay the slow comparison for each of them. Changing a password or deleting an account still takes effect at the next request.
 - **Nothing limits how many attempts a visitor makes.** Every wrong password costs the server a hash comparison, and nothing locks an account. Choose passwords that are not guessable.
 - **The panel does not follow changes made elsewhere live.** An account added by an agent or through the API appears when the function is reloaded.
 

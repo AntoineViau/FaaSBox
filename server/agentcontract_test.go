@@ -26,6 +26,7 @@ var contractMarkers = []string{
 	"day-of-week",    // cron expression
 	"startup",        // the second kind of trigger
 	"/f/{idOrName}",  // the third, which publishes the function
+	"public/",        // and the folder of files it publishes with it
 	"signed in with", // and who signed in to its page
 	"1439",           // and the bound on its delay
 	"Europe/Paris",   // the zone an expression is read in
@@ -45,10 +46,32 @@ func TestWritingContractNamesNoTransport(t *testing.T) {
 	}
 }
 
-// TestPagesParagraph covers the closing paragraph both readers end on.
+// TestWritingContractSaysWhatARoutePublishes covers the three sentences an agent
+// cannot guess: the folder goes out with the function, all of it is public, and
+// a link starting with "/" leaves the site — which is what a site generator
+// writes by default.
+func TestWritingContractSaysWhatARoutePublishes(t *testing.T) {
+	contract := strings.Join(strings.Fields(writingContract), " ")
+	point := contract[strings.Index(contract, " 5. "):]
+	for _, want := range []string{
+		"publishes the function's public/ folder",
+		"public/index.html answers at /f/{idOrName}/ itself",
+		"Everything under public/ is readable by anyone",
+		"never put a secret",
+		"Link between files with relative paths",
+	} {
+		if !strings.Contains(point, want) {
+			t.Errorf("point 5 does not say %q", want)
+		}
+	}
+}
+
+// TestPagesParagraph covers the closing paragraph both readers end on. The
+// address carries its trailing slash, the one spelling that is right for a site
+// and for a function alike.
 func TestPagesParagraph(t *testing.T) {
 	with := pagesParagraph(pagesConfig{Origin: "https://pages.example.com", Host: "pages.example.com"})
-	if !strings.Contains(with, "https://pages.example.com/f/{idOrName}") {
+	if !strings.Contains(with, "https://pages.example.com/f/{idOrName}/") {
 		t.Errorf("the paragraph does not give the public address of a page:\n%s", with)
 	}
 

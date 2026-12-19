@@ -88,8 +88,10 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				// and the four on a function's folder
 				"GET    /api/faasbox/functions/{idOrName}/files?path=DIR",
 				"GET    /api/faasbox/functions/{idOrName}/files/content?path=FILE",
-				"PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME",
-				"DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME",
+				"PUT    /api/faasbox/functions/{idOrName}/files/content?path=FILE",
+				"DELETE /api/faasbox/functions/{idOrName}/files/content?path=FILE",
+				// the one folder it can write into, and where that ends up
+				"path=public/css/site.css", "/f/{idOrName}/css/site.css", "public/index.html answers at /f/{idOrName}/",
 				"--data-binary", "&overwrite=1", "reserved name", "nothing backs them up",
 				// and the three on the accounts of its public page
 				"GET    /api/faasbox/functions/{idOrName}/page-accounts",
@@ -153,7 +155,7 @@ func TestLLMsTxt_ClosesOnThePages(t *testing.T) {
 		pages pagesConfig
 		want  string
 	}{
-		{"with pages", pagesTestConfig, "http://pages.test/f/{idOrName}"},
+		{"with pages", pagesTestConfig, "http://pages.test/f/{idOrName}/"},
 		{"without pages", noPages, "serves no public page"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

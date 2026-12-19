@@ -15,9 +15,12 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// This file writes into the directory of a function: upload a file at its root,
-// delete one. Two operations, callable without a request like the management
-// verbs of manageops.go, with the scope as a parameter.
+// This file writes into the directory of a function: upload a file, delete one,
+// at its root or under public/. Two operations, callable without a request like
+// the management verbs of manageops.go, with the scope as a parameter.
+//
+// **public/ is the one folder that takes subdirectories**: a route publishes it
+// as it stands (pagestatic.go), and a site has folders.
 //
 // **What is uploaded lives on the disk and nowhere else.** No copy in the
 // database, no restore at startup: a file lasts as long as the disk of the
@@ -46,6 +49,10 @@ const (
 // FAASBOX_MAX_UPLOAD_SIZE. The operation applies it to the content, whatever
 // the transport.
 var maxUploadSize = envInt("FAASBOX_MAX_UPLOAD_SIZE", defaultMaxUploadSize)
+
+// publicDir is the folder of a function whose files an active route serves as
+// they are, and the only one an upload may write below the root.
+const publicDir = "public"
 
 // maxFileNameBytes is what a Linux filesystem accepts for one name (NAME_MAX).
 // It is the filesystem's limit, not a rule of FaaSBox's: past it the name cannot
@@ -76,65 +83,97 @@ type fileWritten struct {
 	Replaced bool   `json:"replaced"`
 }
 
-// checkFileName is the one place that decides whether a name may be written or
+// checkFilePath is the one place that decides whether a path may be written or
 // deleted. The listing reads it too, to mark what is writable.
 //
-// There is no rule on the shape of a name: the folder is the user's, and a
-// space, an accent or a leading dot are theirs to choose. What is refused is
-// only what a file name cannot be — a path (a "/"), the directory itself or its
-// parent ("." and ".."), a NUL byte, more than the filesystem accepts, bytes
-// that are not UTF-8 and could not be listed back as they are — and the names
-// FaaSBox manages itself.
-func checkFileName(name string) error {
-	if name == "" {
+// One segment is a file at the root, and may not be a name FaaSBox manages
+// itself. Several are a file under public/, and nowhere else; the managed names
+// are ordinary there, since only the root is written from the database.
+//
+// The path is refused, never cleaned: "public/../index.ts" names the script.
+func checkFilePath(path string) error {
+	if path == "" {
 		return errMissingPath
 	}
-	if strings.Contains(name, "/") {
+	segments := strings.Split(path, "/")
+	if len(segments) > 1 && segments[0] != publicDir {
 		return errSubdirectories
 	}
-	if name == "." || name == ".." || len(name) > maxFileNameBytes ||
-		strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
-		return errInvalidFileName
+	for _, segment := range segments {
+		if err := checkPathSegment(segment); err != nil {
+			return err
+		}
 	}
-	lower := strings.ToLower(name)
-	if reservedNames[lower] || strings.HasPrefix(lower, reservedPrefix) {
+	if len(segments) == 1 && reservedNames[strings.ToLower(path)] {
 		return errReservedName
 	}
 	return nil
 }
 
-// uploadFunctionFile writes body as the file name at the root of the directory
-// of a function.
+// checkPathSegment holds one name of a path to what a file name can be.
+//
+// There is no rule on its shape: a space, an accent or a leading dot are the
+// user's to choose. What is refused is only the directory itself or its parent
+// ("." and ".."), an empty name, a NUL byte, more than the filesystem accepts,
+// bytes that are not UTF-8 and could not be listed back as they are — and, at
+// any depth, the prefix of the server's own files: an upload writes its
+// temporary beside its target.
+func checkPathSegment(name string) error {
+	if name == "" || name == "." || name == ".." || len(name) > maxFileNameBytes ||
+		strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
+		return errInvalidFileName
+	}
+	if strings.HasPrefix(strings.ToLower(name), reservedPrefix) {
+		return errReservedName
+	}
+	return nil
+}
+
+// splitFilePath cuts a path into the folder that holds the file — "" for the
+// root — and the name of the file in it.
+func splitFilePath(path string) (folder, name string) {
+	cut := strings.LastIndexByte(path, '/')
+	if cut < 0 {
+		return "", path
+	}
+	return path[:cut], path[cut+1:]
+}
+
+// uploadFunctionFile writes body as the file path of the directory of a
+// function, creating the missing folders of public/. They stay when the upload
+// is then refused: empty, and never served.
 //
 // declared is the size the caller announced, -1 when it announced none. Past
 // the cap it is refused before anything touches the disk; without it, the copy
 // stops one byte past the cap.
 //
 // The content never lands on the final name directly. It is written to a
-// temporary created with O_EXCL — which never follows a link — then renamed over
-// the target, relative to the descriptor: a link planted at the final name is
-// replaced, never followed, and its target is left alone. A reader already
-// holding the old file keeps it; a new one sees the complete file.
+// temporary created with O_EXCL — which never follows a link — beside the
+// target, then renamed over it, relative to the descriptor of the folder that
+// holds both: a link planted at the final name is replaced, never followed, and
+// its target is left alone. A reader already holding the old file keeps it; a
+// new one sees the complete file.
 //
 // Without overwrite, the existence check and the rename are not atomic: a
 // function or a second upload writing the same name in between is overwritten.
 // That race opposes the server to the user's own code or to the user, and is
 // accepted.
-func uploadFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, name string, body io.Reader, declared int64, overwrite bool) (fileWritten, error) {
+func uploadFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, path string, body io.Reader, declared int64, overwrite bool) (fileWritten, error) {
 	fn, err := scopedFunction(app, allowed, idOrName)
 	if err != nil {
 		return fileWritten{}, err
 	}
-	if err := checkFileName(name); err != nil {
+	if err := checkFilePath(path); err != nil {
 		return fileWritten{}, err
 	}
 	if declared > int64(maxUploadSize) {
 		return fileWritten{}, &errUploadTooLarge{Limit: maxUploadSize}
 	}
 
-	dir, err := openFunctionDir(functionsDir, fn.Id, true)
+	folder, name := splitFilePath(path)
+	dir, err := openFunctionFolder(functionsDir, fn.Id, folder, true)
 	if err != nil {
-		return fileWritten{}, err
+		return fileWritten{}, diskFailure(err)
 	}
 	defer dir.Close()
 
@@ -175,16 +214,17 @@ func uploadFunctionFile(app core.App, functionsDir string, allowed []string, idO
 		modified = info.ModTime()
 	}
 	return fileWritten{
-		Path:     name,
+		Path:     path,
 		Size:     written,
 		Modified: modified.UTC().Format(time.RFC3339),
 		Replaced: replaced,
 	}, nil
 }
 
-// createUploadTemp creates the temporary an upload is written to, in the
-// directory of the function — never in /tmp, which every function can read —
-// and under a name the naming rule reserves. O_EXCL never follows a link.
+// createUploadTemp creates the temporary an upload is written to, in the folder
+// of its target — never in /tmp, which every function can read, nor at the root
+// of the function, from which a rename would go back through a path — and under
+// a reserved name, never served (servablePath). O_EXCL never follows a link.
 func createUploadTemp(dir *os.Root) (string, *os.File, error) {
 	var lastErr error
 	for range 3 {
@@ -227,18 +267,20 @@ func diskFailure(err error) error {
 	return err
 }
 
-// deleteFunctionFile deletes the file name at the root of the directory of a
-// function. Removing a link removes the link, never what it points at.
-func deleteFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, name string) error {
+// deleteFunctionFile deletes the file path of the directory of a function.
+// Removing a link removes the link, never what it points at. The folders of
+// public/ are left in place, even empty.
+func deleteFunctionFile(app core.App, functionsDir string, allowed []string, idOrName, path string) error {
 	fn, err := scopedFunction(app, allowed, idOrName)
 	if err != nil {
 		return err
 	}
-	if err := checkFileName(name); err != nil {
+	if err := checkFilePath(path); err != nil {
 		return err
 	}
 
-	dir, err := openFunctionDir(functionsDir, fn.Id, false)
+	folder, name := splitFilePath(path)
+	dir, err := openFunctionFolder(functionsDir, fn.Id, folder, false)
 	if err != nil {
 		return err
 	}

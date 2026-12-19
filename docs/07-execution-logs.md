@@ -39,6 +39,7 @@ Two consequences:
 
 - **The four headers FaaSBox refuses to forward are not stored either.** `x-api-key`, `authorization`, `cookie` and `proxy-authorization` never enter the envelope, so they never reach this collection. Every other header does — including anything custom your callers send, so treat this column as you would any request log.
 - **A public route logs its visitors.** Every request on `/f/` that reaches the function writes one entry, envelope included — the visitor's `user-agent`, and `x-forwarded-for` when a proxy adds it. The count is bounded by retention, not by any quota: a busy page fills the history faster than anything else. A [demo instance](15-demo-mode.md#what-a-visit-leaves-behind) records none of them: its history is readable by anyone, so a page served there leaves no entry.
+- **Serving a file logs nothing.** A file of a function's [`public/` folder](03-writing-functions.md#serving-a-site-from-public) is read by the server, not by the function: nothing ran, so there is no entry. This history does not count the visits of a site.
 - **Entries are bigger than they used to be**, and more of them hit the 4 KB cap below. That is the price of the context; raise `FAASBOX_MAX_LOG_PAYLOAD` if your callers send headers worth keeping.
 
 ## Output Truncation

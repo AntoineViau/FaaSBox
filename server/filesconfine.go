@@ -15,12 +15,13 @@ import (
 // a read or a write out of that directory: a function can plant a link and wait
 // for a route to follow it.
 //
-// Two mechanisms, one per direction. Reading resolves a path that exists and
-// checks where it landed (resolveFunctionPath). Writing holds the directory by
-// descriptor and never goes back through a path (openFunctionDir), because a
+// Two mechanisms. The management side reads by resolving a path that exists and
+// checking where it landed (resolveFunctionPath). Writing holds the directory by
+// descriptor and never goes back through a path (openFunctionFolder), because a
 // target that does not exist yet cannot be resolved and checking before opening
-// leaves a window. Both live here so that the day reading moves onto the
-// descriptor, the two are already side by side.
+// leaves a window. What /f/ serves to anyone is read by descriptor too
+// (pagestatic.go). All of it lives here so that the day the management reading
+// moves onto the descriptor, the two are already side by side.
 
 // errOutsideFunction is returned when a requested path lands outside the
 // function directory, whichever way it got there. It is a rule, not an absence:
@@ -50,9 +51,9 @@ var errOutsideFunction = errors.New("path escapes the function directory")
 // A path that does not exist surfaces as fs.ErrNotExist so callers can tell a
 // missing entry from a refusal.
 //
-// Reading only. Writing goes through openFunctionDir below, which
-// holds the directory by descriptor: a target that does not exist yet cannot be
-// resolved, and checking a path before opening it leaves a race.
+// Reading by the management side only. Writing goes through openFunctionFolder
+// below, which holds the directory by descriptor: a target that does not exist
+// yet cannot be resolved, and checking a path before opening it leaves a race.
 func resolveFunctionPath(functionsDir, functionId, rel string) (string, error) {
 	if !validName.MatchString(functionId) || len(functionId) > 64 {
 		return "", fmt.Errorf("invalid function id: %s", functionId)
@@ -116,9 +117,7 @@ func resolveReadPath(functionsDir, functionId, rel string) (string, error) {
 // The directory is entered through an os.Root on the functions directory, which
 // comes from the operator and is trusted. That root still follows a link that
 // stays inside it, so a function replacing its own {id} with a link to a sibling
-// would redirect the write: the Lstat/SameFile comparison refuses it. A
-// directory has no hard link, so equal device and inode prove the descriptor is
-// the {id} entry itself, with no window between the check and the use.
+// would redirect the write: openPlainDir refuses it.
 //
 // create makes the directory when it is missing — an upload to a function that
 // never ran. A deletion does not create: an absent directory holds nothing to
@@ -142,18 +141,63 @@ func openFunctionDir(functionsDir, functionId string, create bool) (*os.Root, er
 	}
 	defer functions.Close()
 
+	dir, err := enterPlainDir(functions, functionId, create)
+	if errors.Is(err, errFolderNotPlain) {
+		return nil, errFunctionDirNotPlain
+	}
+	return dir, err
+}
+
+// openFunctionFolder opens one folder of a function — folder is relative to its
+// directory, "" being the directory itself — one component at a time, each
+// proven to be a plain directory.
+//
+// Component by component, because an os.Root follows the links that stay inside
+// it: with a link public/up to "..", a rename to public/up/index.ts through the
+// root of the function would land on index.ts, which the writing side never
+// touches. A link met on the way is refused, never followed.
+func openFunctionFolder(functionsDir, functionId, folder string, create bool) (*os.Root, error) {
+	dir, err := openFunctionDir(functionsDir, functionId, create)
+	if err != nil || folder == "" {
+		return dir, err
+	}
+	for _, name := range strings.Split(folder, "/") {
+		next, err := enterPlainDir(dir, name, create)
+		dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return dir, nil
+}
+
+// enterPlainDir is openPlainDir, creating the directory first when create says so.
+func enterPlainDir(parent *os.Root, name string, create bool) (*os.Root, error) {
 	if create {
-		if err := functions.Mkdir(functionId, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		if err := parent.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return nil, err
 		}
 	}
+	return openPlainDir(parent, name)
+}
 
-	dir, err := functions.OpenRoot(functionId)
+// openPlainDir opens the directory name of parent and proves the descriptor is
+// that very entry: neither a link, nor a folder swapped in between.
+//
+// A directory has no hard link, so equal device and inode prove the descriptor
+// is the entry itself, with no window between the check and the use.
+//
+// The "/." is what keeps a FIFO under that name from holding the request for
+// ever: os.Root opens every component but the last with O_DIRECTORY, and the
+// last one plainly, which waits for a writer.
+func openPlainDir(parent *os.Root, name string) (*os.Root, error) {
+	dir, err := parent.OpenRoot(name + "/.")
 	if err != nil {
-		// A link escaping the functions directory, a dangling one, a plain file:
-		// the root refuses them all, and they are one refusal, not a fault.
-		if entry, lerr := functions.Lstat(functionId); lerr == nil && !isPlainDir(entry) {
-			return nil, errFunctionDirNotPlain
+		// A link escaping the parent, a dangling one, a plain file, a FIFO: all
+		// of them fail here, and they are one refusal, not a fault.
+		if entry, lerr := parent.Lstat(name); lerr == nil && !isPlainDir(entry) {
+			return nil, errFolderNotPlain
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, errFileNotFound
@@ -161,7 +205,7 @@ func openFunctionDir(functionsDir, functionId string, create bool) (*os.Root, er
 		return nil, err
 	}
 
-	entry, err := functions.Lstat(functionId)
+	entry, err := parent.Lstat(name)
 	if err != nil {
 		dir.Close()
 		return nil, err
@@ -173,7 +217,7 @@ func openFunctionDir(functionsDir, functionId string, create bool) (*os.Root, er
 	}
 	if !isPlainDir(entry) || !os.SameFile(entry, opened) {
 		dir.Close()
-		return nil, errFunctionDirNotPlain
+		return nil, errFolderNotPlain
 	}
 	return dir, nil
 }

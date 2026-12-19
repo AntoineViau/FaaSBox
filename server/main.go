@@ -187,7 +187,8 @@ func main() {
 
 			// Where the public pages are served, read once and on the same
 			// model: absent or invalid, the reason is printed and no /f/ route
-			// is registered. A showcase serves them too, unrecorded.
+			// is registered. A showcase serves them too, unrecorded. What is
+			// served under /f/ is a function, and the files of its public/.
 			pages, pagesErr := pagesConfigFromEnv()
 			if pagesErr != nil {
 				reportPagesDisabled(pagesErr)
@@ -238,7 +239,8 @@ func main() {
 			manage.GET("/{name}/logs", functionLogsHandler)
 			// The directory of a function on disk, read and written. Same right
 			// again: it holds the script in clear and what the function wrote,
-			// and a file put there can be code the function imports.
+			// and a file put there can be code the function imports, or one
+			// that an active route serves to anyone (public/).
 			manage.GET("/{name}/files", func(re *core.RequestEvent) error {
 				return functionFilesHandler(re, functionsDir)
 			})
@@ -254,8 +256,8 @@ func main() {
 			manage.DELETE("/{name}/files/content", func(re *core.RequestEvent) error {
 				return functionFileDeleteHandler(re, functionsDir)
 			})
-			// The accounts that protect the public page of a function. Same
-			// right again: they decide who may run it on /f/.
+			// The accounts that protect the public page of a function, files
+			// included. Same right again: they decide who may open it on /f/.
 			manage.GET("/{name}/page-accounts", pageAccountsHandler)
 			manage.PUT("/{name}/page-accounts", setPageAccountHandler)
 			manage.DELETE("/{name}/page-accounts", deletePageAccountHandler)

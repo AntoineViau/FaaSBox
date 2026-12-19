@@ -4,9 +4,28 @@ import type { FunctionFileEntry, FunctionFileRefusal } from '@/models/function-f
 
 /**
  * What the Files tab prints: sizes, dates, entry counts, and the server's
- * refusals turned into sentences. Pure functions, kept out of the component so
- * it holds what it does rather than how each value reads.
+ * refusals turned into sentences — and where in the folder a file may go. Pure
+ * functions, kept out of the components so they hold what they do rather than
+ * how each value reads.
  */
+
+/** The folder an active route serves to anyone, and the only one written below the root. */
+export const PUBLIC_DIR = 'public';
+
+/** Whether a level is `public/` or a folder under it. */
+export function isPublicLevel(path: string): boolean {
+  return path === PUBLIC_DIR || path.startsWith(`${PUBLIC_DIR}/`);
+}
+
+/** Whether the server accepts files at this level: the root, `public/` and below. */
+export function acceptsFiles(path: string): boolean {
+  return path === '' || isPublicLevel(path);
+}
+
+/** A name joined onto a level, the root being empty. */
+export function joinPath(path: string, name: string): string {
+  return path ? `${path}/${name}` : name;
+}
 
 export function entryCount(entry: FunctionFileEntry): string {
   if (entry.entries === undefined) return '';
@@ -64,8 +83,8 @@ export function writeRefusalMessage(e: unknown, name: string, action: 'upload' |
       return `"${name}" cannot be used as a file name: it is too long, or not a name a file can carry.`;
     case 'reserved name':
       return `"${name}" is managed by FaaSBox: edit the script and package.json in their own tabs.`;
-    case 'subdirectories are not supported':
-      return 'Files go to the root of the function folder.';
+    case 'subdirectories are only supported under public/':
+      return 'Files go to the root of the function folder, or under public/.';
     case 'directory':
       return `"${name}" is a folder.`;
     case 'too large':
@@ -76,6 +95,8 @@ export function writeRefusalMessage(e: unknown, name: string, action: 'upload' |
       return 'The disk of this instance is full.';
     case 'function directory is not a plain directory':
       return 'The folder of this function has been replaced by a link. Nothing was written.';
+    case 'parent folder is not a plain directory':
+      return `A folder on the way to "${name}" is a file or a link. Nothing was changed.`;
   }
   return readServerMessage(e, fallback);
 }

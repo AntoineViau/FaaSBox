@@ -151,7 +151,7 @@ func TestMCPServerAdvertises(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, marker := range []string{"kind", "startupDelayMinutes", "1439", "timezone", "sampleBody", "sampleHeaders"} {
+		for _, marker := range []string{"kind", "every file of its public/ folder", "startupDelayMinutes", "1439", "timezone", "sampleBody", "sampleHeaders"} {
 			if !strings.Contains(string(schema), marker) {
 				t.Errorf("the create_function schema does not carry %q", marker)
 			}

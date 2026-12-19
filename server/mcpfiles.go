@@ -30,7 +30,7 @@ import (
 // mcpFileListArgs is what list_function_files reads.
 type mcpFileListArgs struct {
 	IdOrName string `json:"idOrName" jsonschema:"the id or the name of the function whose folder to list"`
-	Path     string `json:"path,omitempty" jsonschema:"the folder to list, relative to the function's folder; leave it out for the root, which is where files are written"`
+	Path     string `json:"path,omitempty" jsonschema:"the folder to list, relative to the function's folder; leave it out for the root; files are written at the root and under public/"`
 }
 
 // mcpFileReadArgs is what read_function_file reads.
@@ -42,7 +42,7 @@ type mcpFileReadArgs struct {
 // mcpFileWriteArgs is what write_function_file writes.
 type mcpFileWriteArgs struct {
 	IdOrName  string `json:"idOrName" jsonschema:"the id or the name of the function whose folder receives the file"`
-	Name      string `json:"name" jsonschema:"the file name, at the root of the function's folder: any name of a single file, no '/', 255 bytes at most; index.ts, package.json, bun.lock, node_modules and names starting with .faasbox- are refused"`
+	Name      string `json:"name" jsonschema:"the file to write, relative to the function's folder: a file name at the root, such as data.csv, or a path under public/, such as public/css/site.css, whose missing folders are created; no other folder is accepted. Any name, 255 bytes at most; names starting with .faasbox- are refused, and index.ts, package.json, bun.lock and node_modules are refused at the root"`
 	Content   string `json:"content" jsonschema:"the whole content of the file, as text or as base64 depending on encoding"`
 	Encoding  string `json:"encoding,omitempty" jsonschema:"text (the default) for UTF-8 content, or base64 for anything else"`
 	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"replace an existing file of that name; false by default, and an existing name is then refused with exists"`
@@ -51,7 +51,7 @@ type mcpFileWriteArgs struct {
 // mcpFileDeleteArgs is what delete_function_file removes.
 type mcpFileDeleteArgs struct {
 	IdOrName string `json:"idOrName" jsonschema:"the id or the name of the function"`
-	Name     string `json:"name" jsonschema:"the file to delete, at the root of the function's folder"`
+	Name     string `json:"name" jsonschema:"the file to delete, relative to the function's folder: a file name at the root, or a path under public/"`
 }
 
 // addMCPFileTools registers the four file tools, with the scope of the request.
@@ -93,16 +93,18 @@ func addMCPFileTools(s *mcp.Server, app core.App, functionsDir string, allowed [
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "write_function_file",
 		Title: "Write a file into a function's folder",
-		Description: fmt.Sprintf("Put a file at the root of a function's folder — a CSV, a JSON file, a prepared "+
-			"SQLite database — for the function to read from import.meta.dir (its working directory is the root of "+
-			"all functions, not its own folder). The file lives on this instance's disk only: it is not in the "+
+		Description: fmt.Sprintf("Put a file into a function's folder. At the root — a CSV, a JSON file, a prepared "+
+			"SQLite database — it is for the function to read from import.meta.dir (its working directory is the root of "+
+			"all functions, not its own folder). Under public/, with the folders you need, it is a file of a site: "+
+			"anyone can read it as soon as the function has an active \"route\" trigger, so never put a secret, a "+
+			"database or a source file there. The file lives on this instance's disk only: it is not in the "+
 			"database, nothing backs it up, and a host whose disk does not survive a redeployment loses it. "+
 			"Up to %d bytes once decoded; over MCP the request itself is capped at 32 MB, so base64 content stops "+
 			"around 24 MB — a larger file goes over HTTP with an API key "+
 			"(PUT /api/faasbox/functions/{idOrName}/files/content?path=NAME, raw body). "+
 			"Writing over an existing file needs overwrite: ask the user before replacing anything. "+
-			"The script and the dependencies are not files you write here: index.ts, package.json, bun.lock and "+
-			"node_modules are refused, use update_function.", maxUploadSize),
+			"The script and the dependencies are not files you write here: at the root, index.ts, package.json, "+
+			"bun.lock and node_modules are refused, use update_function.", maxUploadSize),
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpFileWriteArgs) (*mcp.CallToolResult, any, error) {
 		var body io.Reader
 		switch in.Encoding {
@@ -123,8 +125,8 @@ func addMCPFileTools(s *mcp.Server, app core.App, functionsDir string, allowed [
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "delete_function_file",
 		Title: "Delete a file from a function's folder",
-		Description: "Delete a file at the root of a function's folder. There is no undo and no backup: ask the " +
-			"user before deleting anything.",
+		Description: "Delete a file at the root of a function's folder, or under its public/ folder. There is no undo " +
+			"and no backup: ask the user before deleting anything.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: &destructive},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpFileDeleteArgs) (*mcp.CallToolResult, any, error) {
 		if err := deleteFunctionFile(app, functionsDir, allowed, in.IdOrName, in.Name); err != nil {

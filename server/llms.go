@@ -100,8 +100,8 @@ and survives a rename: use it once you have it.
     POST   /invoke/{idOrName}                 run it now
     GET    /api/faasbox/functions/{idOrName}/files?path=DIR           list a folder level
     GET    /api/faasbox/functions/{idOrName}/files/content?path=FILE  read a text file
-    PUT    /api/faasbox/functions/{idOrName}/files/content?path=NAME  upload, raw body
-    DELETE /api/faasbox/functions/{idOrName}/files/content?path=NAME  delete a file
+    PUT    /api/faasbox/functions/{idOrName}/files/content?path=FILE  upload, raw body: root or public/
+    DELETE /api/faasbox/functions/{idOrName}/files/content?path=FILE  delete a file: root or public/
     GET    /api/faasbox/functions/{idOrName}/page-accounts            the accounts of its public page
     PUT    /api/faasbox/functions/{idOrName}/page-accounts            add or replace one
     DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME  delete one
@@ -172,22 +172,30 @@ startup run did. Each entry carries "trigger", "status", "stdout", "stderr",
 
 ## Files in a function's folder
 
-A function's folder can hold files of your own — a CSV, a JSON file, a prepared
-SQLite database — that the function reads from import.meta.dir. Files are
-written at the root of the folder only:
+A function's folder can hold files of your own. At its root, they are for the
+function to read from import.meta.dir — a CSV, a JSON file, a prepared SQLite
+database. Under public/, they are the files of a site:
 
     curl -X PUT -H "X-API-Key: fbx_..." --data-binary @data.csv \
       "/api/faasbox/functions/{idOrName}/files/content?path=data.csv"
+    curl -X PUT -H "X-API-Key: fbx_..." --data-binary @site.css \
+      "/api/faasbox/functions/{idOrName}/files/content?path=public/css/site.css"
+
+public/ is the only folder you can write into, and its missing folders are
+created. As soon as the function has an active "route" trigger, anyone can read
+every file under it, at /f/{idOrName}/css/site.css for the one above, and
+public/index.html answers at /f/{idOrName}/. Upload a site file by file, and link
+between files with relative paths.
 
 The body is the file itself, raw — not JSON, not multipart — up to 32 MB by
 default. 201 answers a creation, 200 a replacement. An existing name is a 409
 "exists" unless you add &overwrite=1: ask the user before replacing a file. A
-name is free — spaces, accents, a leading dot — as long as it is one file name
-(no "/"), at most 255 bytes. "index.ts", "package.json", "bun.lock",
-"node_modules" and names starting with ".faasbox-" are refused with
-"reserved name": the script and the dependencies are written through the
-function itself. DELETE answers 204, and there is no
-undo.
+name is free — spaces, accents, a leading dot, though a name starting with a dot
+is not served from public/ — up to 255 bytes. Any folder but public/ is refused.
+Names starting with ".faasbox-" are refused with "reserved name", and so are
+"index.ts", "package.json", "bun.lock" and "node_modules" at the root: the
+script and the dependencies are written through the function itself. DELETE
+answers 204, and there is no undo.
 
 The listing marks "writable": true on what you may replace or delete. Reading a
 file answers {"path","size","content"} for a text file up to 256 KB by default;
@@ -200,9 +208,10 @@ loses them.
 
 ## Accounts of a public page
 
-A function published by a "route" trigger answers anyone on /f/. Give it one
-account or more and its page asks every visitor for Basic Auth credentials
-instead, answering 401 to whoever cannot sign in:
+A function published by a "route" trigger answers anyone on /f/, and so do the
+files of its public/ folder. Give it one account or more and both ask every
+visitor for Basic Auth credentials instead, answering 401 to whoever cannot sign
+in:
 
     curl -X PUT -H "X-API-Key: fbx_..." \
       -d '{"username":"alice","password":"..."}' \

@@ -49,7 +49,9 @@ not hold is the rest of each folder — the files your functions wrote there, a
 [local database](03-writing-functions.md#writing-to-it-yourself) included, and
 the files you [uploaded](03-writing-functions.md#putting-files-there). Those
 live on the disk and nowhere else: lose the directory and they are gone, along
-with one dependency install's worth of time.
+with one dependency install's worth of time. A
+[site in `public/`](03-writing-functions.md#serving-a-site-from-public) is made
+of such files.
 
 Where they live:
 
@@ -158,7 +160,8 @@ startup log names the reason.
 #### Serving public pages
 
 A function with a [public route](05-triggers.md#public-route) answers anyone,
-without a key, at `/f/{idOrName}`. Those pages are served on **a host of their
+without a key, at `/f/{idOrName}`, and the files of its `public/` folder are
+served under it. Those pages are served on **a host of their
 own**, named by `FAASBOX_PAGES_URL`, and nowhere else:
 
 ```bash
@@ -339,8 +342,10 @@ directory from the table above that has to survive: without it, every restart
 starts an empty instance — no functions, no keys, no logs.
 
 **Mount `functions/` too as soon as a function keeps files there** — files you
-upload through the Files tab, or a database the function writes. The rebuild at
-startup brings the code back, never those files:
+upload through the Files tab, a database the function writes, or a site in
+`public/`. The rebuild at startup brings the code back, never those files: **a
+site does not survive a new container without this volume**, and its address
+then answers `404`.
 
 ```bash
 docker run -d -p 8080:8080 \
@@ -363,7 +368,8 @@ There is nothing to mount for `pb_public/`.
 Persisting the disk is the host's job, not FaaSBox's. A platform that gives a
 container a fresh disk at every deployment, with no volume to attach, keeps the
 database through [Litestream](14-litestream-replication.md) and loses the
-functions' files at each push.
+functions' files at each push. Litestream replicates the database and nothing
+else: it does not cover a site, nor any other file of `functions/`.
 
 ## 3. Litestream replication (optional)
 

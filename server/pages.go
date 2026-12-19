@@ -12,7 +12,9 @@ import (
 )
 
 // The one road into a function that asks for no key: /f/{idOrName}, opened per
-// function by a trigger of kind "route", and served on a host of its own.
+// function by a trigger of kind "route", and served on a host of its own. The
+// same trigger publishes the files of the function's public/ folder, under
+// /f/{idOrName}/: serving them is pagestatic.go's, and runs nothing.
 //
 // **Why a second host.** The editor keeps the superuser token in localStorage,
 // which any script served from the same origin can read. A page written by a
@@ -29,24 +31,29 @@ import (
 // gate decides on that same host. No origin can therefore be served both the
 // editor and a page, whatever the operator configured.
 //
-// What a function answers is decoded by responseenvelope.go; running it is the
-// shared verb of invokeops.go, with the decisions that are this route's own:
-// how a segment resolves (routedFunction), what stdout must be, and — on a
-// showcase — that the run is not recorded.
-//
-// "Without a key" is not always "anyone": a function that carries accounts
-// (pageaccounts.go) asks a visitor for Basic Auth credentials, and only one who
-// signs in reaches it (pageauth.go).
+// This file holds what is decided before a request is answered: which patterns
+// exist, which host each belongs to, and which function a route opens. Answering
+// — the check of the visitor, the run, the failures — is pagehandler.go.
 //
 // Where the pages are served — reading FAASBOX_PAGES_URL and saying so at
 // startup — is in pagesconfig.go: a configuration read once, apart from what
 // answers a request.
 
-// pageRoute is the pattern /f/ is registered on, and what the gate recognises.
-const pageRoute = "/f/{name}"
+// The three patterns /f/ is registered on, and what the gate recognises.
+//
+// They split on the method at the root of the site: GET and HEAD read
+// public/index.html and fall back to the function, while a write there always
+// reaches the function — the fallback shows the function's page, and a form in
+// it posts back to the same address. Below the root nothing ever runs: each
+// robot asking for a path that does not exist would take an execution slot.
+const (
+	pageRoute      = "/f/{name}"           // the function, every method
+	pageRootRoute  = "/f/{name}/{$}"       // POST, PUT, PATCH, DELETE: the function
+	pageFilesRoute = "/f/{name}/{path...}" // GET and HEAD: public/, then the function at the root
+)
 
 // mountPages poses the host gate and, when the pages are configured, registers
-// /f/{idOrName}.
+// /f/{idOrName} and what is under it.
 //
 // The gate is posed **either way**. Without pages it is what answers 404 under
 // /f/: left alone, a GET there would reach the SPA catch-all and show the
@@ -74,11 +81,17 @@ func mountPages(e *core.ServeEvent, cfg pagesConfig, functionsDir string, showca
 	}
 	path := routedInvocation
 	path.unrecorded = showcase
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		e.Router.Route(method, pageRoute, func(re *core.RequestEvent) error {
-			return pageHandler(re, functionsDir, path)
-		})
+	run := func(re *core.RequestEvent) error {
+		return pageHandler(re, functionsDir, path)
 	}
+	e.Router.GET(pageRoute, run)
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		e.Router.Route(method, pageRoute, run)
+		e.Router.Route(method, pageRootRoute, run)
+	}
+	e.Router.GET(pageFilesRoute, func(re *core.RequestEvent) error {
+		return pageFilesHandler(re, functionsDir, path)
+	})
 }
 
 // pagesHostGate keeps the pages and everything else on two hosts. One rule, two
@@ -92,10 +105,11 @@ func mountPages(e *core.ServeEvent, cfg pagesConfig, functionsDir string, showca
 // on a reading of the path. The two disagree on encoded paths: ServeMux splits
 // the escaped path on its literal slashes and unescapes each segment after, so
 // /f%2Fx is one segment that only the SPA catch-all matches, while /%66/x is
-// /f/{name} itself. Reading URL.Path would let the first serve the editor on the
-// pages host and the second run a function on the main one. The decoded prefix
-// is still refused off the pages host, which is what keeps /f/... from falling
-// through to the SPA when no /f/ route is registered at all.
+// /f/{name} itself, and /%66/x/y a file under it. Reading URL.Path would let the
+// first serve the editor on the pages host and the second run a function on the
+// main one. The decoded prefix is still refused off the pages host, which is
+// what keeps /f/... from falling through to the SPA when no /f/ route is
+// registered at all.
 //
 // The Host header is compared as received. X-Forwarded-Host is not read, for
 // the reason the OAuth issuer ignores it: what this server is called must not be
@@ -103,7 +117,7 @@ func mountPages(e *core.ServeEvent, cfg pagesConfig, functionsDir string, showca
 func pagesHostGate(pagesHost string) func(*core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		onPages := pagesHost != "" && strings.EqualFold(e.Request.Host, pagesHost)
-		page := strings.HasSuffix(e.Request.Pattern, " "+pageRoute)
+		page := isPagePattern(e.Request.Pattern)
 
 		allowed := page
 		if !onPages {
@@ -114,6 +128,13 @@ func pagesHostGate(pagesHost string) func(*core.RequestEvent) error {
 		}
 		return e.Next()
 	}
+}
+
+// isPagePattern reports whether a matched pattern — "METHOD path", as PocketBase
+// registers them — is one of the three of /f/.
+func isPagePattern(pattern string) bool {
+	_, path, _ := strings.Cut(pattern, " ")
+	return path == pageRoute || path == pageRootRoute || path == pageFilesRoute
 }
 
 // routedInvocation is the path /f/ takes: only a function a route opened is
@@ -172,108 +193,4 @@ func refuseSecondRoute(app core.App, record *core.Record) error {
 	return apis.NewBadRequestError(
 		"A function has one public route at most, and this one already has it. Change that route, or delete it first.",
 		nil)
-}
-
-// pageHandler answers /f/{idOrName}: transport only, like invokeHandler. path is
-// routedInvocation, recorded or not as mountPages decided.
-//
-// **The page is resolved and the visitor checked first**, before the body is
-// read and a slot taken: an absent page answers 404, a protected one a fixed
-// 401 to whoever cannot sign in — nothing run, recorded or logged. The function
-// is then invoked by its **id**: the page signed in to is the one that runs,
-// even if a rename hands the segment to another function in between. A route
-// turned off in between answers 404, from the second resolution, as intended.
-func pageHandler(e *core.RequestEvent, functionsDir string, path invocationPath) error {
-	segment := e.Request.PathValue("name")
-	page, err := resolvePage(e.App, path, segment)
-	if err != nil {
-		return answerPageFailure(e, invokeOutcome{}, err)
-	}
-
-	user, pass, ok := e.Request.BasicAuth()
-	visitor, err := authenticatePageVisitor(e.App, page.Id, user, pass, ok)
-	if errors.Is(err, errPageAuthRequired) {
-		// realm is the segment as asked — a validName needs no escaping — and
-		// one per page keeps a browser's credentials of two pages apart.
-		e.Response.Header().Set("WWW-Authenticate", `Basic realm="`+segment+`", charset="UTF-8"`)
-		return e.JSON(http.StatusUnauthorized, map[string]string{"error": errPageAuthRequired.Error()})
-	}
-	if err != nil {
-		e.App.Logger().Error("faasbox route: failed to read the accounts of a page",
-			"functionId", page.Id, "error", err)
-		return answerPageFailure(e, invokeOutcome{}, errResolveFailed)
-	}
-
-	body, refused := readInvocationBody(e.Request)
-	if refused != nil {
-		return e.JSON(refused.status, map[string]string{"error": refused.message})
-	}
-
-	outcome, err := invokeFunction(e.Request.Context(), e.App, functionsDir, path,
-		page.Id, newHTTPInput(e.Request, body, triggerRoute, visitor))
-	if err != nil {
-		return answerPageFailure(e, outcome, err)
-	}
-
-	response, ok := outcome.Result.(*pageResponse)
-	if !ok {
-		// decodeResponseEnvelope is the only decoder of this path; reaching here
-		// means the wiring above changed, and the visitor is owed a blank 500.
-		e.App.Logger().Error("faasbox route: decoded result is not a page", "function", outcome.Function)
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": "function failed"})
-	}
-	return writePageResponse(e.Response, response)
-}
-
-// resolvePage is pageHandler's first resolution, by the path's own rule: a
-// malformed segment or an absent page (both 404), or a failure of ours, logged.
-func resolvePage(app core.App, path invocationPath, segment string) (*core.Record, error) {
-	if !validName.MatchString(segment) || len(segment) > 64 {
-		return nil, errInvalidFunctionName
-	}
-	page, err := path.resolve(app, segment)
-	var notFound *errNotFound
-	if err != nil && !errors.As(err, &notFound) {
-		app.Logger().Error("faasbox route: failed to resolve the page", "segment", segment, "error", err)
-		return nil, errResolveFailed
-	}
-	return page, err
-}
-
-// answerPageFailure turns a refused or failed /f/ request into its response.
-//
-// Every body is fixed or comes from one of our error types — never stdout,
-// never stderr, never the raw execution error: the caller is anyone at all.
-// The detail is in faasbox_logs, and in the server log — except on a showcase,
-// which keeps neither: its author debugs the page with the demo mode off.
-func answerPageFailure(e *core.RequestEvent, outcome invokeOutcome, err error) error {
-	var notFound *errNotFound
-	switch {
-	// A malformed segment designates nothing either, and a 400 would tell a
-	// visitor more than the absence does.
-	case errors.Is(err, errInvalidFunctionName), errors.As(err, &notFound):
-		return e.JSON(http.StatusNotFound, map[string]string{"error": "not found"})
-	case errors.Is(err, errTooBusy):
-		return e.JSON(http.StatusTooManyRequests, map[string]string{"error": err.Error()})
-	case errors.Is(err, errResolveFailed):
-		return e.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-	case errors.Is(err, errExecTimedOut):
-		return e.JSON(http.StatusGatewayTimeout, map[string]string{"error": "function timed out"})
-	}
-
-	var refused *errResponseRefused
-	if errors.As(err, &refused) {
-		// Where the author of the function looks for why the page broke: the
-		// reason, the function, and the field or header at fault when there is
-		// one — that name came out of stdout, so it stays here.
-		e.App.Logger().Warn("faasbox route: response envelope refused",
-			"function", outcome.Function, "reason", refused.reason, "subject", refused.subject)
-		return e.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
-	}
-	var unusable *errOutputUnusable
-	if errors.As(err, &unusable) {
-		return e.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
-	}
-
-	return e.JSON(http.StatusInternalServerError, map[string]string{"error": "function failed"})
 }

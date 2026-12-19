@@ -56,22 +56,23 @@ export class FilesService {
   }
 
   /**
-   * Puts a file at the root of the directory, the body being the file itself.
-   * An existing name is refused with `exists` unless `overwrite` is set: the
-   * caller asks first, then sends again.
+   * Puts a file at the root of the directory or under `public/`, the body being
+   * the file itself; the missing folders of `public/` are created. An existing
+   * path is refused with `exists` unless `overwrite` is set: the caller asks
+   * first, then sends again.
    */
-  upload(functionId: string, name: string, file: Blob, overwrite: boolean) {
-    const params: Record<string, string> = { path: name };
+  upload(functionId: string, path: string, file: Blob, overwrite: boolean) {
+    const params: Record<string, string> = { path };
     if (overwrite) params['overwrite'] = '1';
     return this.http.put<FunctionFileWritten>(`${BASE_URL}/${functionId}/files/content`, file, {
       params,
     });
   }
 
-  /** Deletes a file at the root of the directory. There is no undo. */
-  remove(functionId: string, name: string) {
+  /** Deletes a file at the root of the directory or under `public/`. There is no undo. */
+  remove(functionId: string, path: string) {
     return this.http.delete<void>(`${BASE_URL}/${functionId}/files/content`, {
-      params: { path: name },
+      params: { path },
     });
   }
 }

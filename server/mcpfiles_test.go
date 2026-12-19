@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,28 @@ func TestMCPFileTools(t *testing.T) {
 		}
 	})
 
+	t.Run("a file of the site is written, then deleted", func(t *testing.T) {
+		w := newFilesWorld(t)
+		session := mcpSession(t, w.app, w.root, unrestricted)
+		var written fileWritten
+		callToolOK(t, session, "write_function_file", map[string]any{
+			"idOrName": "app", "name": "public/css/site.css", "content": "body {}",
+		}, &written)
+		if written.Path != "public/css/site.css" || w.read(t, "public/css/site.css") != "body {}" {
+			t.Errorf("written = %+v", written)
+		}
+		callToolOK(t, session, "delete_function_file", map[string]any{"idOrName": "app", "name": "public/css/site.css"}, nil)
+		if _, err := os.Stat(filepath.Join(w.dir, "public", "css", "site.css")); !os.IsNotExist(err) {
+			t.Errorf("site.css is still there")
+		}
+		got := callToolErr(t, session, "write_function_file", map[string]any{
+			"idOrName": "app", "name": "assets/site.css", "content": "x",
+		})
+		if !strings.Contains(got, "only supported under public/") {
+			t.Errorf("refusal = %q, want it to name public/", got)
+		}
+	})
+
 	t.Run("each tool refuses a function out of scope", func(t *testing.T) {
 		w := newFilesWorld(t)
 		session := mcpSession(t, w.app, w.root, []string{"someotherfunct1"})
@@ -151,12 +174,30 @@ func TestMCPFileTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		descriptions := map[string]string{}
+		descriptions, parameters := map[string]string{}, map[string]string{}
 		for _, tool := range res.Tools {
 			descriptions[tool.Name] = tool.Description
+			schema, err := json.Marshal(tool.InputSchema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parameters[tool.Name] = string(schema)
+		}
+		// Where a file may go, in the description and on the parameter itself:
+		// an agent that read only one of them must not be sent to the root alone.
+		for _, name := range []string{"write_function_file", "delete_function_file"} {
+			if d := descriptions[name]; !strings.Contains(d, "root") || !strings.Contains(d, "public/") {
+				t.Errorf("%s description does not name the root and public/: %q", name, d)
+			}
+		}
+		for _, name := range []string{"list_function_files", "write_function_file", "delete_function_file"} {
+			if p := parameters[name]; !strings.Contains(p, "root") || !strings.Contains(p, "under public/") {
+				t.Errorf("%s parameters do not name the root and public/: %s", name, p)
+			}
 		}
 		for _, want := range []string{
 			"root", "import.meta.dir", "disk only", "nothing backs it up",
+			"anyone can read it", "never put a secret",
 			"24 MB", "over HTTP", "ask the user before replacing", "index.ts", "node_modules",
 		} {
 			if !strings.Contains(descriptions["write_function_file"], want) {

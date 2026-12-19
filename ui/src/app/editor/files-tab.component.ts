@@ -15,6 +15,7 @@ import {
   entryCount,
   formatDate,
   formatSize,
+  joinPath,
   readServerMessage,
   refusalMessage,
   writeRefusalMessage,
@@ -44,6 +45,7 @@ import { ZardIconComponent } from '@shared/components/icon';
         [demoMode]="demoMode()"
         (up)="goUp()"
         (refresh)="reload()"
+        (enter)="enter($event)"
         (uploaded)="onUploaded($event)"
       />
 
@@ -100,7 +102,7 @@ import { ZardIconComponent } from '@shared/components/icon';
                     z-button
                     zType="outline"
                     zSize="sm"
-                    [disabled]="demoMode() || deleting()"
+                    [zDisabled]="demoMode() || deleting()"
                     (click)="remove()"
                   >
                     Delete
@@ -155,9 +157,8 @@ export class FilesTabComponent {
   protected readonly deleting = signal(false);
 
   /** The server marks what may be deleted; the tab only reads the flag. */
-  protected readonly selectedWritable = computed(
-    () =>
-      this.path() === '' && this.entries().some((e) => e.name === this.selected() && e.writable),
+  protected readonly selectedWritable = computed(() =>
+    this.entries().some((e) => e.writable && this.join(e.name) === this.selected()),
   );
 
   protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;
@@ -202,15 +203,14 @@ export class FilesTabComponent {
     if (this.selected()) void this.openFile(this.selected());
   }
 
-  /** Joins a name onto the current directory. Public to the template only. */
   protected join(name: string): string {
-    return this.path() ? `${this.path()}/${name}` : name;
+    return joinPath(this.path(), name);
   }
 
-  /** A file landed at the root: show it in the listing, and open it. */
-  protected async onUploaded(name: string): Promise<void> {
-    await this.loadLevel(this.functionId(), '');
-    void this.openFile(name);
+  /** A file landed at this path: refresh the current level, and open it. */
+  protected async onUploaded(path: string): Promise<void> {
+    await this.loadLevel(this.functionId(), this.path());
+    void this.openFile(path);
   }
 
   protected async remove(): Promise<void> {
@@ -223,7 +223,7 @@ export class FilesTabComponent {
       await firstValueFrom(this.filesService.remove(functionId, name));
       if (this.functionId() !== functionId) return;
       this.clearPane();
-      await this.loadLevel(functionId, '');
+      await this.loadLevel(functionId, this.path());
     } catch (e) {
       if (this.selected() === name) {
         this.notice.set(writeRefusalMessage(e, name, 'delete'));
@@ -233,7 +233,7 @@ export class FilesTabComponent {
     }
   }
 
-  private enter(path: string): void {
+  protected enter(path: string): void {
     this.path.set(path);
     this.clearPane();
     this.loadLevel(this.functionId(), path);

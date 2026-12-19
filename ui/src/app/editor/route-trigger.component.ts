@@ -3,12 +3,16 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { PAGES_OFF_HINT } from '@/instance/instance.service';
 
 /**
- * Where /f/ serves a function: the saved name, encoded as one path segment. The
- * one spelling of a public address — the Triggers tab and the invocation banner
- * both read it, so they cannot drift apart.
+ * Where /f/ serves a function: the saved name, encoded as one path segment, and
+ * a trailing slash. The one spelling of a public address — the Triggers tab and
+ * the invocation banner both read it, so they cannot drift apart.
+ *
+ * With the slash the address is right whether a site or the function answers:
+ * the server serves public/index.html there, and runs the function when there
+ * is none. The relative links of a site only resolve under it.
  */
 export function publicPageUrl(pagesUrl: string, name: string): string {
-  return `${pagesUrl}/f/${encodeURIComponent(name)}`;
+  return `${pagesUrl}/f/${encodeURIComponent(name)}/`;
 }
 
 /**
@@ -51,9 +55,9 @@ export function publicPageUrl(pagesUrl: string, name: string): string {
       <p
         class="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-2 py-1.5 text-xs text-yellow-600 dark:text-yellow-500"
       >
-        Anyone who has this address can run this function — no API key, no session. Its stdout
-        must be a response envelope (status, headers, body), and whatever it echoes from the
-        request has to be escaped.
+        Anyone who has this address can run this function — no API key, no session — and read every
+        file of its public/ folder. Its stdout must be a response envelope (status, headers, body),
+        and whatever it echoes from the request has to be escaped.
       </p>
     } @else {
       <p

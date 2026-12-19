@@ -66,12 +66,15 @@ each route's address, clickable, and nothing that would change it. A page
 [protected by accounts](05-triggers.md#protecting-the-page-with-accounts) still
 asks its visitors to sign in: seed its accounts before turning the mode on, and
 publish the credentials alongside the page if visitors are meant to open it.
+The files of a function's [`public/` folder](03-writing-functions.md#serving-a-site-from-public)
+are served the same way: upload them before turning the mode on.
 What a showcase changes is what a visit leaves behind.
 
 ## What a visit leaves behind
 
 **A page's run is not recorded.** On an ordinary instance every request on `/f/`
-writes an entry to the execution history, and that entry carries the request
+that runs a function writes an entry to the execution history — a file of
+`public/` writes none, anywhere — and that entry carries the request
 envelope — the visitor's user agent, and the address a proxy forwards. On a
 showcase, whoever signs in with the published credentials reads that history.
 So the run leaves no entry: the history on display stays as you seeded it, and

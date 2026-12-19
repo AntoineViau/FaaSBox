@@ -91,7 +91,7 @@ func uploadURL(query string) string {
 	return "/api/faasbox/functions/app/files/content?" + query
 }
 
-func TestCheckFileName(t *testing.T) {
+func TestCheckFilePath(t *testing.T) {
 	cases := []struct {
 		name string
 		want error
@@ -110,7 +110,32 @@ func TestCheckFileName(t *testing.T) {
 		{strings.Repeat("a", 255), nil},
 		// Only what a file name cannot be.
 		{"", errMissingPath},
+		// Below the root, public/ and nothing else.
+		{"public", nil},
+		{"public/site.css", nil},
+		{"public/css/site.css", nil},
+		{"public/my folder/été.txt", nil},
+		{"public/.well-known/security.txt", nil},
 		{"a/b.csv", errSubdirectories},
+		{"Public/site.css", errSubdirectories},
+		{"/public/site.css", errSubdirectories},
+		{"./public/site.css", errSubdirectories},
+		{"node_modules/x/index.js", errSubdirectories},
+		// The managed names are the root's: below, they are ordinary files.
+		{"public/index.ts", nil},
+		{"public/package.json", nil},
+		{"public/node_modules/x", nil},
+		// Refused, never cleaned.
+		{"public/../index.ts", errInvalidFileName},
+		{"public/./site.css", errInvalidFileName},
+		{"public//site.css", errInvalidFileName},
+		{"public/", errInvalidFileName},
+		{"public/css/", errInvalidFileName},
+		{"public/nul\x00byte", errInvalidFileName},
+		{"public/\xff", errInvalidFileName},
+		{"public/" + strings.Repeat("a", 256) + "/x", errInvalidFileName},
+		{"public/.faasbox-x", errReservedName},
+		{"public/.FaaSBox-x/site.css", errReservedName},
 		{".", errInvalidFileName},
 		{"..", errInvalidFileName},
 		{"nul\x00byte", errInvalidFileName},
@@ -126,8 +151,8 @@ func TestCheckFileName(t *testing.T) {
 		{".FAASBOX-deps", errReservedName},
 	}
 	for _, tc := range cases {
-		if got := checkFileName(tc.name); !errors.Is(got, tc.want) {
-			t.Errorf("checkFileName(%q) = %v, want %v", tc.name, got, tc.want)
+		if got := checkFilePath(tc.name); !errors.Is(got, tc.want) {
+			t.Errorf("checkFilePath(%q) = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -194,7 +219,7 @@ func TestFileOperationsWeighTheScope(t *testing.T) {
 }
 
 // TestListingMarksWhatIsWritable covers the flag the tab and the agents read:
-// at the root only, on files whose name the writing side accepts.
+// on the files the writing side accepts, at the root and under public/.
 func TestListingMarksWhatIsWritable(t *testing.T) {
 	w := newFilesWorld(t)
 
@@ -221,7 +246,67 @@ func TestListingMarksWhatIsWritable(t *testing.T) {
 	}
 	for _, entry := range nested.Entries {
 		if entry.Writable {
-			t.Errorf("%s is marked writable below the root", entry.Name)
+			t.Errorf("%s is marked writable in node_modules", entry.Name)
+		}
+	}
+}
+
+// TestListingOfPublic covers the flag below the root, and the two levels it
+// must not be wrong about: a folder nobody created, and one reached through a
+// link, which reading follows and writing refuses.
+func TestListingOfPublic(t *testing.T) {
+	w := newFilesWorld(t)
+	list := func(rel string) map[string]fileEntry {
+		t.Helper()
+		listing, err := listFunctionFiles(w.app, w.root, nil, "app", rel)
+		if err != nil {
+			t.Fatalf("listing %q: %v", rel, err)
+		}
+		if want := strings.TrimSuffix(rel, "/"); listing.Path != want {
+			t.Errorf("listing %q: path = %q, want %q", rel, listing.Path, want)
+		}
+		entries := map[string]fileEntry{}
+		for _, entry := range listing.Entries {
+			entries[entry.Name] = entry
+		}
+		return entries
+	}
+
+	if got := list("public"); len(got) != 0 {
+		t.Errorf("an absent public/ lists %v, want nothing", got)
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, "public")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("listing public/ created it")
+	}
+	if _, err := listFunctionFiles(w.app, w.root, nil, "app", "public/css"); !errors.Is(err, errFileNotFound) {
+		t.Errorf("an absent folder of public/ = %v, want %v", err, errFileNotFound)
+	}
+
+	for _, path := range []string{"public/index.html", "public/css/site.css", "public/css/index.ts", "public/css/.faasbox-upload-1"} {
+		if _, err := uploadFunctionFile(w.app, w.root, nil, "app", path, strings.NewReader("x"), -1, false); err != nil && !errors.Is(err, errReservedName) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, "public", "css", ".faasbox-upload-1"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("css", filepath.Join(w.dir, "public", "alias")); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := list("public/"); !got["index.html"].Writable || got["css"].Writable {
+		t.Errorf("public/ = %+v, want index.html writable and the folder not", got)
+	}
+	if got := list("public/css"); !got["site.css"].Writable || !got["index.ts"].Writable || got[".faasbox-upload-1"].Writable {
+		t.Errorf("public/css = %+v, want the user's files writable, not the server's", got)
+	}
+	linked := list("public/alias")
+	if len(linked) != 3 {
+		t.Errorf("a folder behind a link lists %d entries, want the 3 of its target", len(linked))
+	}
+	for name, entry := range linked {
+		if entry.Writable {
+			t.Errorf("%s is marked writable behind a link", name)
 		}
 	}
 }
@@ -403,7 +488,9 @@ func TestFunctionFileUploadHandler(t *testing.T) {
 		name, query, want string
 		status            int
 	}{
-		{"a path is not a name", "path=sub%2Fdata.csv", `subdirectories are not supported`, 400},
+		{"a folder other than public/", "path=sub%2Fdata.csv", `{"error":"subdirectories are only supported under public/"}`, 400},
+		{"a way out of public/", "path=public/../index.ts", `{"error":"invalid name"}`, 400},
+		{"a file of the server's own, under public/", "path=public/.faasbox-x", `{"error":"reserved name"}`, 400},
 		{"a NUL byte", "path=a%00b", `{"error":"invalid name"}`, 400},
 		{"the parent", "path=..", `{"error":"invalid name"}`, 400},
 		{"the script", "path=index.ts", `{"error":"reserved name"}`, 400},
@@ -466,6 +553,83 @@ func TestFunctionFileUploadHandler(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(w.dir, "data.csv")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("an unauthenticated upload wrote its file")
 		}
+	})
+}
+
+// TestUploadUnderPublic covers the one folder that takes subdirectories: the
+// missing ones are created, and the descent follows no link.
+func TestUploadUnderPublic(t *testing.T) {
+	put := func(t *testing.T, w filesWorld, query string, status int, want string) {
+		t.Helper()
+		w.run(t, tests.ApiScenario{
+			Method:          http.MethodPut,
+			URL:             uploadURL(query),
+			Headers:         superuserHeaders,
+			Body:            strings.NewReader("new"),
+			ExpectedStatus:  status,
+			ExpectedContent: []string{want},
+		})
+	}
+
+	t.Run("creates the missing folders, then replaces", func(t *testing.T) {
+		w := newFilesWorld(t)
+		put(t, w, "path=public/css/site.css", 201, `"path":"public/css/site.css"`)
+		if got := w.read(t, "public/css/site.css"); got != "new" {
+			t.Errorf("content = %q", got)
+		}
+		put(t, w, "path=public/css/site.css", 409, `{"error":"exists"}`)
+		put(t, w, "path=public/css/site.css&overwrite=1", 200, `"replaced":true`)
+		put(t, w, "path=public/css&overwrite=1", 409, `{"error":"directory"}`)
+		entries, err := os.ReadDir(filepath.Join(w.dir, "public", "css"))
+		if err != nil || len(entries) != 1 {
+			t.Errorf("public/css holds %v (%v), want the file alone, no temporary", entries, err)
+		}
+	})
+
+	t.Run("a managed name of the root is an ordinary file there", func(t *testing.T) {
+		w := newFilesWorld(t)
+		put(t, w, "path=public/index.ts", 201, `"replaced":false`)
+		if got := w.read(t, "index.ts"); got != "console.log('{}')" {
+			t.Errorf("the script was touched: %q", got)
+		}
+	})
+
+	// An os.Root follows a link that stays inside it: a rename through the root
+	// of the function would have landed on the script.
+	t.Run("a link on the way is refused, its target left alone", func(t *testing.T) {
+		w := newFilesWorld(t)
+		if err := os.Mkdir(filepath.Join(w.dir, "public"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("..", filepath.Join(w.dir, "public", "up")); err != nil {
+			t.Fatal(err)
+		}
+		put(t, w, "path=public/up/index.ts&overwrite=1", 409, `{"error":"parent folder is not a plain directory"}`)
+		if got := w.read(t, "index.ts"); got != "console.log('{}')" {
+			t.Errorf("the script was overwritten: %q", got)
+		}
+		if err := deleteFunctionFile(w.app, w.root, nil, "app", "public/up/index.ts"); !errors.Is(err, errFolderNotPlain) {
+			t.Errorf("deleteFunctionFile() = %v, want %v", err, errFolderNotPlain)
+		}
+		w.read(t, "index.ts")
+		w.assertNoTemporary(t)
+	})
+
+	t.Run("public/ itself being a link is refused", func(t *testing.T) {
+		w := newFilesWorld(t)
+		if err := os.Symlink(".", filepath.Join(w.dir, "public")); err != nil {
+			t.Fatal(err)
+		}
+		put(t, w, "path=public/index.ts&overwrite=1", 409, `{"error":"parent folder is not a plain directory"}`)
+		if got := w.read(t, "index.ts"); got != "console.log('{}')" {
+			t.Errorf("the script was overwritten: %q", got)
+		}
+	})
+
+	t.Run("a file on the way is refused", func(t *testing.T) {
+		w := newFilesWorld(t)
+		put(t, w, "path=public/css", 201, `"path":"public/css"`)
+		put(t, w, "path=public/css/site.css", 409, `{"error":"parent folder is not a plain directory"}`)
 	})
 }
 
@@ -562,6 +726,26 @@ func TestFunctionFileDeleteHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("deletes a file under public/, and leaves its folder", func(t *testing.T) {
+		w := newFilesWorld(t)
+		if err := os.MkdirAll(filepath.Join(w.dir, "public", "css"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(w.dir, "public", "css", "site.css"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		w.run(t, tests.ApiScenario{
+			Method:         http.MethodDelete,
+			URL:            uploadURL("path=public/css/site.css"),
+			Headers:        superuserHeaders,
+			ExpectedStatus: 204,
+		})
+		entries, err := os.ReadDir(filepath.Join(w.dir, "public", "css"))
+		if err != nil || len(entries) != 0 {
+			t.Errorf("public/css holds %v (%v), want an empty folder", entries, err)
+		}
+	})
+
 	t.Run("a directory is a conflict", func(t *testing.T) {
 		w := newFilesWorld(t)
 		if err := os.Mkdir(filepath.Join(w.dir, "assets"), 0o755); err != nil {
@@ -582,6 +766,8 @@ func TestFunctionFileDeleteHandler(t *testing.T) {
 	}{
 		{"an absent file", uploadURL("path=nope.txt"), `{"error":"not found"}`, 404},
 		{"a function without a directory", "/api/faasbox/functions/fresh/files/content?path=a.txt", `{"error":"not found"}`, 404},
+		{"an absent file under public/, which is not created", uploadURL("path=public/css/site.css"), `{"error":"not found"}`, 404},
+		{"a folder other than public/", uploadURL("path=sub/data.csv"), `only supported under public/`, 400},
 		{"a reserved name", uploadURL("path=index.ts"), `{"error":"reserved name"}`, 400},
 		{"the dependencies", uploadURL("path=node_modules"), `{"error":"reserved name"}`, 400},
 	}

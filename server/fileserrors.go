@@ -34,13 +34,14 @@ func (e *errFileTooLargeToView) Error() string { return "too large" }
 
 // The refusals of the writing side.
 var (
-	errSubdirectories      = errors.New("subdirectories are not supported")
+	errSubdirectories      = errors.New("subdirectories are only supported under public/")
 	errInvalidFileName     = errors.New("invalid name")
 	errReservedName        = errors.New("reserved name")
 	errInvalidBase64       = errors.New("invalid base64")
 	errFileExists          = errors.New("exists")
 	errTargetIsDirectory   = errors.New("directory")
 	errFunctionDirNotPlain = errors.New("function directory is not a plain directory")
+	errFolderNotPlain      = errors.New("parent folder is not a plain directory")
 	errDiskFull            = errors.New("disk full")
 )
 
@@ -90,7 +91,7 @@ func classifyFileFailure(err error) *manageRefusal {
 		errors.Is(err, errReservedName), errors.Is(err, errInvalidBase64):
 		return &manageRefusal{status: http.StatusBadRequest, message: err.Error()}
 	case errors.Is(err, errFileExists), errors.Is(err, errTargetIsDirectory),
-		errors.Is(err, errFunctionDirNotPlain):
+		errors.Is(err, errFunctionDirNotPlain), errors.Is(err, errFolderNotPlain):
 		return &manageRefusal{status: http.StatusConflict, message: err.Error()}
 	case errors.Is(err, errDiskFull):
 		return &manageRefusal{status: http.StatusInsufficientStorage, message: errDiskFull.Error()}
