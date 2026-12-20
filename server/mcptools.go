@@ -142,10 +142,10 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_functions",
 		Title:       "List functions",
-		Description: "List the functions this API key may reach, with their id, their name and their invocation path. A key with a restricted scope sees only what its scope names.",
+		Description: "List the functions this API key may reach, with their id, their name and their invocation path. A function without a script, such as a site served from its public/ folder, is listed too: invoking it answers not found until it has one. A key with a restricted scope sees only what its scope names.",
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		functions, err := listFunctions(app, functionsDir, allowed)
+		functions, err := listFunctions(app, allowed)
 		if err != nil {
 			return nil, nil, mcpFailure(app, err, "cannot read the functions")
 		}

@@ -339,13 +339,23 @@ import { ZardInputDirective } from '@shared/components/input';
                   >
                     @switch (t.slug) {
                       @case ('script') {
-                        <div class="h-full">
-                          <app-code-editor
-                            [content]="localScript()"
-                            language="typescript"
-                            [readOnly]="demoMode()"
-                            (contentChange)="localScript.set($event)"
-                          />
+                        <div class="flex h-full flex-col">
+                          @if (!localScript().trim()) {
+                            <p
+                              class="border-b border-border px-4 py-2 text-xs text-muted-foreground"
+                            >
+                              No script: this function only serves the files of its public/ folder,
+                              through a public route. Add them in the Files tab.
+                            </p>
+                          }
+                          <div class="min-h-0 flex-1">
+                            <app-code-editor
+                              [content]="localScript()"
+                              language="typescript"
+                              [readOnly]="demoMode()"
+                              (contentChange)="localScript.set($event)"
+                            />
+                          </div>
                         </div>
                       }
                       @case ('package-json') {
@@ -910,7 +920,7 @@ export class EditorComponent implements OnInit {
     this.envEditor()?.reload();
     this.triggersEditor()?.reload();
     this.invokeHint()?.reload();
-    this.filesTab()?.reload();
+    void this.filesTab()?.reload();
     this.logViewer()?.reload();
     this.remoteConflicts.set(this.NO_CONFLICT);
   }
@@ -930,10 +940,11 @@ export class EditorComponent implements OnInit {
    * since, brings the deleted notice. Otherwise the function open *now* is the
    * one dealt with — not the one open before the round trip: a function opened
    * meanwhile filled its buffers from the record the re-read has just replaced,
-   * and only the merge brings them level. Its buffers merge field by field and
-   * its two self-saving tabs re-read theirs. Nothing typed is ever overwritten —
-   * a collision goes to the banner. Nothing navigates either: the function and
-   * the tab stay open, which is the point of the whole exercise.
+   * and only the merge brings them level. Its buffers merge field by field, the
+   * Files tab re-reads the disk and its two self-saving tabs re-read theirs.
+   * Nothing typed is ever overwritten — a collision goes to the banner. Nothing
+   * navigates either: the function and the tab stay open, which is the point of
+   * the whole exercise.
    */
   private async onRemoteChange(change: RemoteChange): Promise<void> {
     const openId = this.store.selectedId();
@@ -966,6 +977,10 @@ export class EditorComponent implements OnInit {
     const raised: ConflictPart[] = [];
     if (change.everything || change.functionIds.has(fn.id)) {
       raised.push(...this.mergeOpenBuffers(fn));
+      // A save writes or removes the files the record carries, this editor's own
+      // saves included: they come back here as an echo. Not awaited: the tab
+      // keeps its readings in order, and the two below must not wait for a disk.
+      void this.filesTab()?.reload();
       if ((await this.envEditor()?.sync()) === 'conflict') raised.push('Environment');
     }
     if (change.everything || change.triggerFunctionIds.has(fn.id)) {

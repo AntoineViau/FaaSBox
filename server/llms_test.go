@@ -79,6 +79,7 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"X-API-Key", "canManage", "relative to the origin you fetched this file from",
 				// the seven routes on a function
 				"GET    /functions",
+				"invoking it answers 404 until it has one", // a site is listed too
 				"POST   /api/faasbox/functions",
 				"GET    /api/faasbox/functions/{idOrName}",
 				"PUT    /api/faasbox/functions/{idOrName}",

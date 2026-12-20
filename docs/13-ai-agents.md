@@ -164,7 +164,7 @@ Fourteen tools, one per verb the API already publishes — seven on functions, f
 
 | Tool | What it does |
 |---|---|
-| `list_functions` | Lists the functions the key may reach, with their id and invocation path. |
+| `list_functions` | Lists the functions the key may reach, with their id and invocation path — those without a script, such as a site, included. |
 | `get_function` | Reads one: script, `package.json`, sample call, triggers, install state. |
 | `create_function` | Creates one, with its sample call, its triggers and its secrets. |
 | `update_function` | Updates one in place, merging onto what is stored. |

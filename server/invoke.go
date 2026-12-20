@@ -165,17 +165,17 @@ func answerInvokeFailure(e *core.RequestEvent, outcome invokeOutcome, err error)
 }
 
 // listFunctionsHandler answers GET /functions with the functions the presented
-// key may invoke, and nothing more. The route carries no {name} path value, so
+// key reaches, and nothing more. The route carries no {name} path value, so
 // the middleware cannot apply the scope for it — the operation does, which is
 // what keeps a restricted key from learning the full inventory of the instance.
-func listFunctionsHandler(e *core.RequestEvent, functionsDir string) error {
+func listFunctionsHandler(e *core.RequestEvent) error {
 	allowed, err := requestKeyScope(e)
 	if err != nil {
 		e.App.Logger().Error("faasbox: unreadable allowedFunctions, denying listing", "error", err)
 		return e.JSON(http.StatusForbidden, map[string]string{"error": errScopeUnreadable.Error()})
 	}
 
-	functions, err := listFunctions(e.App, functionsDir, allowed)
+	functions, err := listFunctions(e.App, allowed)
 	if err != nil {
 		e.App.Logger().Error("faasbox: failed to list the functions", "error", err)
 		return e.JSON(http.StatusInternalServerError, map[string]string{

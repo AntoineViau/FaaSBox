@@ -353,9 +353,7 @@ func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir 
 	faas.POST("/invoke/{name}", func(re *core.RequestEvent) error {
 		return invokeHandler(re, functionsDir)
 	})
-	faas.GET("/functions", func(re *core.RequestEvent) error {
-		return listFunctionsHandler(re, functionsDir)
-	})
+	faas.GET("/functions", listFunctionsHandler)
 
 	// Function management (API key with canManage, or superuser)
 	manage := e.Router.Group("/api/faasbox/functions")

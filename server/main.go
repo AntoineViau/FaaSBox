@@ -219,9 +219,7 @@ func main() {
 			faas.POST("/invoke/{name}", func(re *core.RequestEvent) error {
 				return invokeHandler(re, functionsDir)
 			})
-			faas.GET("/functions", func(re *core.RequestEvent) error {
-				return listFunctionsHandler(re, functionsDir)
-			})
+			faas.GET("/functions", listFunctionsHandler)
 
 			// Function management. Behind the same key middleware, plus the
 			// canManage guard: reaching a function and rewriting it are two

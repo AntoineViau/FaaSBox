@@ -203,6 +203,20 @@ func TestMCPListFunctions(t *testing.T) {
 		}
 	})
 
+	// An agent has to find back the site it created, which carries no script.
+	t.Run("lists a function without a script", func(t *testing.T) {
+		site := saveTestFunction(t, app, functionsDir, "site", "", "")
+		session := mcpSession(t, app, functionsDir, []string{site.Id})
+
+		var out struct {
+			Functions []functionSummary `json:"functions"`
+		}
+		callToolOK(t, session, "list_functions", nil, &out)
+		if len(out.Functions) != 1 || out.Functions[0].Id != site.Id {
+			t.Errorf("functions = %+v, want the site", out.Functions)
+		}
+	})
+
 	t.Run("a scope naming nothing that exists lists nothing", func(t *testing.T) {
 		session := mcpSession(t, app, functionsDir, []string{"nosuchfunction"})
 

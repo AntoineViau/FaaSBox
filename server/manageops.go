@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -62,7 +60,7 @@ var errNameNotTheTarget = errors.New(`"name" does not designate the function bei
 // if there was one, did happen.
 var errTriggersUnreadable = errors.New("Failed to read the triggers of this function")
 
-// functionSummary is one entry of the invocable inventory. A type rather than
+// functionSummary is one entry of the inventory. A type rather than
 // the map the listing used to build: a caller that is not a JSON response needs
 // fields it can name.
 type functionSummary struct {
@@ -178,11 +176,11 @@ func deleteFunction(app core.App, allowed []string, idOrName string) error {
 // Enforcing the scope here is what keeps a restricted caller from learning the
 // full inventory of the instance.
 //
-// The inventory comes from the database. The directory can no longer supply it:
-// its entries are named by id, and a listing has to answer with the name. The
-// disk still has the last word on whether a function is invocable — an index.ts
-// under the id directory — which is what the listing has always meant.
-func listFunctions(app core.App, functionsDir string, allowed []string) ([]functionSummary, error) {
+// The inventory is the database, and the disk has no say in it: a function
+// without a script is listed like any other. It is a site served from its
+// public/ folder, and whoever manages the instance has to find it here. Invoking
+// it answers 404 until it has a script.
+func listFunctions(app core.App, allowed []string) ([]functionSummary, error) {
 	records, err := app.FindAllRecords(faasboxFunctionsCollection)
 	if err != nil {
 		return nil, err
@@ -191,10 +189,6 @@ func listFunctions(app core.App, functionsDir string, allowed []string) ([]funct
 	functions := make([]functionSummary, 0, len(records))
 	for _, record := range records {
 		if !scopeAllows(allowed, record.Id) {
-			continue
-		}
-		indexPath := filepath.Join(functionsDir, record.Id, "index.ts")
-		if _, err := os.Stat(indexPath); err != nil {
 			continue
 		}
 		name := functionName(app, record)

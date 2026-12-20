@@ -348,6 +348,17 @@ func TestSite_WithoutAScript(t *testing.T) {
 	}
 }
 
+// TestSite_BlankScript covers a script made of blanks: it counts as none, so
+// the route has nothing to run and says so, rather than answering the 502 of a
+// function that printed nothing.
+func TestSite_BlankScript(t *testing.T) {
+	s := newTestSite(t, "\n  \n", nil)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		wantStatus(t, method+" with nothing to run", s.ask(method, "/f/page"), 404)
+	}
+	s.wantNoRun(t)
+}
+
 // --- The gate and the publication ---
 
 func TestSite_ClosedOffThePagesHost(t *testing.T) {

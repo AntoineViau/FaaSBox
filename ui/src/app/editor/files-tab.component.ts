@@ -6,25 +6,23 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+import { FilePaneComponent } from '@/editor/file-pane.component';
 import { FilesService } from '@/editor/files.service';
+import { FilesListComponent } from '@/editor/files-list.component';
 import { FilesToolbarComponent } from '@/editor/files-toolbar.component';
 import {
-  entryCount,
-  formatDate,
-  formatSize,
   holdsIndexPage,
   joinPath,
+  PUBLIC_DIR,
   readServerMessage,
   refusalMessage,
   writeRefusalMessage,
 } from '@/editor/files-format';
-import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import type { FunctionFileEntry } from '@/models/function-file.model';
-import { ZardButtonComponent } from '@shared/components/button';
-import { ZardIconComponent } from '@shared/components/icon';
 
 /**
  * Shows what a function's directory holds on disk — the files the editor writes
@@ -32,11 +30,15 @@ import { ZardIconComponent } from '@shared/components/icon';
  * user uploaded through the bar above — and deletes what the server marks
  * writable. The managed files are edited in their own tabs. `node_modules` is a
  * directory row like any other, carrying its entry count; one click walks in.
+ *
+ * It holds the state and makes the requests; the listing
+ * (files-list.component.ts) and the open file beside it (file-pane.component.ts)
+ * show them.
  */
 @Component({
   selector: 'app-files-tab',
   standalone: true,
-  imports: [FilesToolbarComponent, ZardButtonComponent, ZardIconComponent],
+  imports: [FilePaneComponent, FilesListComponent, FilesToolbarComponent],
   template: `
     <div class="flex h-full flex-col">
       <app-files-toolbar
@@ -53,76 +55,27 @@ import { ZardIconComponent } from '@shared/components/icon';
 
       <!-- Side by side, or below md the listing above the reading pane. -->
       <div class="flex min-h-0 flex-1 max-md:flex-col">
-        <!-- Level listing: directories first, then files, each group by name. -->
-        <div
+        <app-files-list
           class="w-1/2 overflow-y-auto border-r border-border max-md:min-h-0 max-md:w-full max-md:flex-1 max-md:border-r-0 max-md:border-b"
-        >
-          @if (listError()) {
-            <p class="p-3 text-xs text-destructive">{{ listError() }}</p>
-          } @else if (loading()) {
-            <div class="flex items-center justify-center py-4">
-              <z-icon zType="loader-circle" class="h-4 w-4 animate-spin text-muted-foreground" />
-            </div>
-          } @else {
-            @for (entry of entries(); track entry.name) {
-              <button
-                class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-accent/30"
-                [class.bg-accent]="!entry.dir && selected() === join(entry.name)"
-                (click)="onEntryClick(entry)"
-              >
-                <z-icon
-                  [zType]="entry.dir ? 'folder' : 'file'"
-                  class="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                />
-                <span
-                  class="flex-1 truncate font-mono underline-offset-2"
-                  [class.underline]="entry.dir"
-                  >{{ entry.name }}</span
-                >
-                <span class="shrink-0 text-muted-foreground">
-                  {{ entry.dir ? entryCount(entry) : formatSize(entry.size) }}
-                </span>
-                <span class="shrink-0 text-muted-foreground">{{ formatDate(entry.modified) }}</span>
-              </button>
-            } @empty {
-              <p class="p-3 text-xs text-muted-foreground">Nothing here yet.</p>
-            }
-          }
-        </div>
-
-        <!-- Reading pane. -->
-        <div class="flex w-1/2 flex-col overflow-hidden max-md:min-h-0 max-md:w-full max-md:flex-1">
-          @if (!selected()) {
-            <p class="p-3 text-xs text-muted-foreground">Select a file to read it.</p>
-          } @else {
-            <div class="flex items-center gap-2 border-b border-border px-3 py-1.5">
-              <span class="flex-1 truncate font-mono text-xs">{{ selected() }}</span>
-              <button z-button zType="outline" zSize="sm" (click)="download()">Download</button>
-              @if (selectedWritable()) {
-                <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-                  <button
-                    z-button
-                    zType="outline"
-                    zSize="sm"
-                    [zDisabled]="demoMode() || deleting()"
-                    (click)="remove()"
-                  >
-                    Delete
-                  </button>
-                </span>
-              }
-            </div>
-            @if (fileLoading()) {
-              <div class="flex items-center justify-center py-4">
-                <z-icon zType="loader-circle" class="h-4 w-4 animate-spin text-muted-foreground" />
-              </div>
-            } @else if (notice()) {
-              <p class="p-3 text-xs text-muted-foreground">{{ notice() }}</p>
-            } @else {
-              <pre class="min-h-0 flex-1 overflow-auto p-3 font-mono text-xs">{{ content() }}</pre>
-            }
-          }
-        </div>
+          [path]="path()"
+          [entries]="entries()"
+          [selected]="selected()"
+          [loading]="loading()"
+          [error]="listError()"
+          (pick)="onEntryClick($event)"
+        />
+        <app-file-pane
+          class="flex w-1/2 flex-col overflow-hidden max-md:min-h-0 max-md:w-full max-md:flex-1"
+          [path]="selected()"
+          [content]="content()"
+          [notice]="notice()"
+          [loading]="fileLoading()"
+          [writable]="selectedWritable()"
+          [deleting]="deleting()"
+          [demoMode]="demoMode()"
+          (download)="download()"
+          (remove)="remove()"
+        />
       </div>
     </div>
   `,
@@ -162,6 +115,9 @@ export class FilesTabComponent {
   protected readonly notice = signal('');
   protected readonly deleting = signal(false);
 
+  /** Numbers the listings asked for: only the last one may land. */
+  private lastListing = 0;
+
   /** The server marks what may be deleted; the tab only reads the flag. */
   protected readonly selectedWritable = computed(() =>
     this.entries().some((e) => e.writable && this.join(e.name) === this.selected()),
@@ -179,21 +135,17 @@ export class FilesTabComponent {
       holdsIndexPage(this.path(), this.entries()),
   );
 
-  protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;
-  protected readonly entryCount = entryCount;
-  protected readonly formatSize = formatSize;
-  protected readonly formatDate = formatDate;
-
   constructor() {
     // Only depends on the function: navigating writes the signals below and
     // loads on its own, so re-running here would fight the navigation. Keyed on
     // the id, so renaming the open function does not send the tab back to its
     // root for a change that moved nothing.
+    //
+    // A function without a script opens on public/, the folder it serves.
+    // Untracked: saving an emptied script must not move what is on screen.
     effect(() => {
-      const id = this.functionId();
-      this.path.set('');
-      this.clearPane();
-      this.loadLevel(id, '');
+      this.functionId();
+      untracked(() => this.enter(this.hasScript() ? '' : PUBLIC_DIR));
     });
   }
 
@@ -213,12 +165,20 @@ export class FilesTabComponent {
 
   /**
    * Re-reads the current directory, and the file open beside it: what a run
-   * writes on disk is as likely to have changed as the listing. Public because
-   * the editor reloads the open function through it too.
+   * writes on disk is as likely to have changed as the listing. A file that left
+   * the listing closes — index.ts, once the script is emptied. Public because
+   * the editor calls it too: when it reloads the open function, and when that
+   * function was saved, here or elsewhere.
    */
-  reload(): void {
-    this.loadLevel(this.functionId(), this.path());
-    if (this.selected()) void this.openFile(this.selected());
+  async reload(): Promise<void> {
+    if (!(await this.loadLevel(this.functionId(), this.path()))) return;
+    const open = this.selected();
+    if (!open) return;
+    if (this.entries().some((e) => !e.dir && this.join(e.name) === open)) {
+      await this.openFile(open);
+    } else {
+      this.clearPane();
+    }
   }
 
   protected join(name: string): string {
@@ -263,21 +223,28 @@ export class FilesTabComponent {
     this.notice.set('');
   }
 
-  private async loadLevel(functionId: string, path: string): Promise<void> {
+  /**
+   * Reads a level, and says whether it is now on screen. A slow answer must not
+   * land on the function or the folder the user went to since, nor an older
+   * listing of the same level over a newer one: every move asks for its own
+   * listing, so being the last one asked for covers the three.
+   */
+  private async loadLevel(functionId: string, path: string): Promise<boolean> {
+    const asked = ++this.lastListing;
     this.loading.set(true);
     this.listError.set('');
+    let entries: FunctionFileEntry[] = [];
+    let error = '';
     try {
-      const listing = await firstValueFrom(this.filesService.list(functionId, path));
-      // A slow answer must not land on the function the user switched to.
-      if (this.functionId() !== functionId || this.path() !== path) return;
-      this.entries.set(listing.entries);
+      entries = (await firstValueFrom(this.filesService.list(functionId, path))).entries;
     } catch (e) {
-      if (this.functionId() !== functionId || this.path() !== path) return;
-      this.entries.set([]);
-      this.listError.set(readServerMessage(e, 'Could not read this directory.'));
-    } finally {
-      this.loading.set(false);
+      error = readServerMessage(e, 'Could not read this directory.');
     }
+    if (asked !== this.lastListing) return false;
+    this.entries.set(entries);
+    this.listError.set(error);
+    this.loading.set(false);
+    return !error;
   }
 
   private async openFile(path: string): Promise<void> {

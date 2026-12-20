@@ -174,14 +174,15 @@ func TestDeleteFunctionOperation(t *testing.T) {
 func TestListFunctionsOperation(t *testing.T) {
 	app, dir, fn := manageApp(t)
 	other := saveTestFunction(t, app, dir, "other-func", defaultTestScript, "")
+	site := saveTestFunction(t, app, dir, "site", "", "")
 
-	t.Run("lists what the disk can run", func(t *testing.T) {
-		functions, err := listFunctions(app, dir, unrestricted)
+	t.Run("lists every function, with a script or not", func(t *testing.T) {
+		functions, err := listFunctions(app, unrestricted)
 		if err != nil {
 			t.Fatalf("listFunctions() failed: %v", err)
 		}
-		if len(functions) != 2 {
-			t.Fatalf("listFunctions() = %+v, want the two functions", functions)
+		if len(functions) != 3 {
+			t.Fatalf("listFunctions() = %+v, want the three functions", functions)
 		}
 		for _, f := range functions {
 			if f.Invoke != "/invoke/"+f.Name {
@@ -191,14 +192,14 @@ func TestListFunctionsOperation(t *testing.T) {
 	})
 
 	t.Run("filters on the scope it is handed", func(t *testing.T) {
-		functions, err := listFunctions(app, dir, []string{fn.Id})
+		functions, err := listFunctions(app, []string{fn.Id})
 		if err != nil {
 			t.Fatalf("listFunctions() failed: %v", err)
 		}
 		if len(functions) != 1 || functions[0].Id != fn.Id {
 			t.Errorf("listFunctions() = %+v, want only the allowed function", functions)
 		}
-		if functions[0].Id == other.Id {
+		if functions[0].Id == other.Id || functions[0].Id == site.Id {
 			t.Error("a function outside the scope was listed")
 		}
 	})
@@ -361,7 +362,7 @@ func TestOperationsNeverSeeARequest(t *testing.T) {
 		_ func(core.App, []string, string) (functionContract, error)                = getFunction
 		_ func(core.App, []string, string, manageRequest) (functionContract, error) = replaceFunction
 		_ func(core.App, []string, string) error                                    = deleteFunction
-		_ func(core.App, string, []string) ([]functionSummary, error)               = listFunctions
+		_ func(core.App, []string) ([]functionSummary, error)                       = listFunctions
 		_ func(core.App, []string, string, int) ([]logContract, error)              = functionLogs
 
 		_ func(context.Context, core.App, string, invocationPath, string, executionInput) (invokeOutcome, error) = invokeFunction

@@ -453,7 +453,7 @@ func TestInvokeHandler_NotFoundStaysOutOfTheLogs(t *testing.T) {
 }
 
 func TestListFunctionsHandler(t *testing.T) {
-	t.Run("lists functions with index.ts", func(t *testing.T) {
+	t.Run("lists the functions", func(t *testing.T) {
 		app, err := tests.NewTestApp()
 		if err != nil {
 			t.Fatal(err)
@@ -514,10 +514,9 @@ func TestListFunctionsHandler(t *testing.T) {
 		scenario.Test(t)
 	})
 
-	// The inventory comes from the database, but the disk still says whether a
-	// function can be invoked: a record whose script never reached it has no
-	// index.ts, and listing it would advertise an invocation that answers 404.
-	t.Run("skips records with no script on disk", func(t *testing.T) {
+	// The inventory is the database: a function without a script is a site, and
+	// has to be found here like any other.
+	t.Run("lists a function without a script", func(t *testing.T) {
 		app, err := tests.NewTestApp()
 		if err != nil {
 			t.Fatal(err)
@@ -529,14 +528,14 @@ func TestListFunctionsHandler(t *testing.T) {
 		functionsDir, _ := setupTestFunctions(t, app, map[string]string{
 			"valid-func": "",
 		})
-		saveTestFunction(t, app, functionsDir, "no-index", "", "")
-		// A stray directory answering to no record is invisible either way.
+		site := saveTestFunction(t, app, functionsDir, "site", "", "")
+		// A stray directory answering to no record is not a function.
 		if err := os.MkdirAll(functionsDir+"/orphan-dir-001", 0o755); err != nil {
 			t.Fatal(err)
 		}
 
 		scenario := tests.ApiScenario{
-			Name:   "skips records without an index.ts",
+			Name:   "lists a record without an index.ts",
 			Method: http.MethodGet,
 			URL:    "/functions",
 			Headers: map[string]string{
@@ -547,9 +546,11 @@ func TestListFunctionsHandler(t *testing.T) {
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				registerFaaSRoutes(app, e, functionsDir)
 			},
-			ExpectedStatus:     200,
-			ExpectedContent:    []string{`"count":1`, `"valid-func"`},
-			NotExpectedContent: []string{`"no-index"`, `"orphan-dir-001"`},
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"count":2`, `"valid-func"`, `{"id":"` + site.Id + `","name":"site","invoke":"/invoke/site"}`,
+			},
+			NotExpectedContent: []string{`"orphan-dir-001"`},
 		}
 		scenario.Test(t)
 	})

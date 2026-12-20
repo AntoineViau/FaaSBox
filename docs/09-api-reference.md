@@ -105,7 +105,7 @@ The same rule governs the management endpoints below, and `GET /api/faasbox/func
 ## 2. List Functions
 **Endpoint**: `GET /functions`
 
-Returns the functions **the presented key is allowed to invoke** — not necessarily every function on the server.
+Returns the functions **within the scope of the presented key** — not necessarily every function on the server.
 
 - **Response**:
     ```json
@@ -125,7 +125,7 @@ Returns the functions **the presented key is allowed to invoke** — not necessa
 
 The same `allowedFunctions` scope that governs `/invoke/{idOrName}` governs this listing (see [06 - API Keys & Security](06-api-keys-and-security.md)). A key restricted to one function sees that one and nothing else; `count` reflects the filtered list, not the real total. A superuser session sees everything.
 
-What decides whether a function is listed is the presence of its `index.ts` **on disk**, not the state of its record. A function whose script is empty has none, whatever its history: saving an empty script removes the file, so the function stops being listed and `/invoke` answers `404` until you save a script over it again. Its directory stays where it is, `package.json` and installed dependencies included.
+A function **without a script** is listed too: it may be a [site](03-writing-functions.md#serving-a-site-from-public) served from its `public/` folder. Its `invoke` path answers `404` until you save a script. A script made only of spaces and blank lines counts as none.
 
 A key whose scope names only functions that no longer exist gets `{"functions": [], "count": 0}` — an empty list, not an error.
 

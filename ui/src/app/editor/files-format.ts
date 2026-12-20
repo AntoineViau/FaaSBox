@@ -30,6 +30,17 @@ export function holdsIndexPage(path: string, entries: FunctionFileEntry[]): bool
   return path === PUBLIC_DIR && entries.some((e) => !e.dir && e.name === 'index.html');
 }
 
+/**
+ * Why the script carries no Delete, and what removes it: the server writes
+ * index.ts from what the Script tab saves. Empty for any other file, the one
+ * named index.ts under `public/` included.
+ */
+export function managedFileHint(path: string): string {
+  return path === 'index.ts'
+    ? "This is the function's script. To remove it, empty the Script tab and save."
+    : '';
+}
+
 /** A name joined onto a level, the root being empty. */
 export function joinPath(path: string, name: string): string {
   return path ? `${path}/${name}` : name;

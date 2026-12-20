@@ -723,63 +723,68 @@ func TestSyncRecordToDisk_ClearedScript(t *testing.T) {
 	}
 }
 
-// TestClearedScript_IsNoLongerServed is what the removal is for: the listing and the
-// invocation both read the disk, so a stale index.ts made the record and what runs
-// disagree — and the disagreement only surfaced at the next restart on a fresh
-// filesystem, where nothing gets written for an empty script.
+// TestClearedScript_IsNoLongerServed is what the removal is for: the invocation
+// reads the disk, so a stale index.ts made the record and what runs disagree —
+// and the disagreement only surfaced at the next restart on a fresh filesystem,
+// where nothing gets written for an empty script. A script made of blanks is an
+// empty one. The function stays in the inventory throughout.
 func TestClearedScript_IsNoLongerServed(t *testing.T) {
-	app, err := tests.NewTestApp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
-	setupFaaSCollections(t, app)
+	for label, cleared := range map[string]string{"empty": "", "blank": "\n  \t\n"} {
+		t.Run(label, func(t *testing.T) {
+			app, err := tests.NewTestApp()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer app.Cleanup()
+			setupFaaSCollections(t, app)
 
-	functionsDir := t.TempDir()
-	saveTestFunction(t, app, functionsDir, "echo", defaultTestScript, "")
+			wantListed := func(when string) {
+				t.Helper()
+				listed, err := listFunctions(app, unrestricted)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(listed) != 1 || listed[0].Name != "echo" {
+					t.Errorf("%s: listFunctions() = %+v, want echo", when, listed)
+				}
+			}
 
-	listed, err := listFunctions(app, functionsDir, []string{"*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed) != 1 {
-		t.Fatalf("listFunctions returned %d entries before clearing, want 1", len(listed))
-	}
+			functionsDir := t.TempDir()
+			saveTestFunction(t, app, functionsDir, "echo", defaultTestScript, "")
+			wantListed("with a script")
 
-	// Same record, no script left on it.
-	saveTestFunction(t, app, functionsDir, "echo", "", "")
+			// Same record, no script left on it. What was typed is kept.
+			fn := saveTestFunction(t, app, functionsDir, "echo", cleared, "")
+			if got := functionScript(app, fn); got != cleared {
+				t.Errorf("stored script = %q, want %q", got, cleared)
+			}
+			if _, err := os.Stat(filepath.Join(functionsDir, fn.Id, "index.ts")); !os.IsNotExist(err) {
+				t.Errorf("index.ts still on disk (stat error: %v)", err)
+			}
+			wantListed("without a script")
+			invokeOverHTTP(t, app, functionsDir, "echo", 404, []string{"not found"})
 
-	listed, err = listFunctions(app, functionsDir, []string{"*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed) != 0 {
-		t.Errorf("listFunctions returned %d entries for a cleared script, want 0", len(listed))
-	}
-	invokeOverHTTP(t, app, functionsDir, "echo", 404, []string{"not found"})
+			// The container is thrown away: the boot-time restore must reach the
+			// same state, not resurrect a script the record no longer carries. Nor
+			// does it keep the blank one an earlier version left on a disk that
+			// lasts.
+			freshDir := t.TempDir()
+			stale := filepath.Join(freshDir, fn.Id, "index.ts")
+			if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(stale, []byte("\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			syncDiskFromDB(app, freshDir)
+			wantListed("after a restart")
+			invokeOverHTTP(t, app, freshDir, "echo", 404, []string{"not found"})
 
-	// The container is thrown away: the boot-time restore must reach the same
-	// state, not resurrect a script the record no longer carries.
-	freshDir := t.TempDir()
-	syncDiskFromDB(app, freshDir)
-
-	listed, err = listFunctions(app, freshDir, []string{"*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed) != 0 {
-		t.Errorf("listFunctions returned %d entries after a restart, want 0", len(listed))
-	}
-	invokeOverHTTP(t, app, freshDir, "echo", 404, []string{"not found"})
-
-	// And a script written again is served again, on the rebuilt filesystem.
-	saveTestFunction(t, app, freshDir, "echo", defaultTestScript, "")
-	listed, err = listFunctions(app, freshDir, []string{"*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed) != 1 {
-		t.Errorf("listFunctions returned %d entries once the script was written back, want 1", len(listed))
+			// And a script written again is served again, on the rebuilt filesystem.
+			saveTestFunction(t, app, freshDir, "echo", defaultTestScript, "")
+			wantListed("with the script back")
+			invokeOverHTTP(t, app, freshDir, "echo", 200, []string{`"result"`})
+		})
 	}
 }
 

@@ -112,7 +112,7 @@ A scope written in **names** is not malformed, just wrong: it is a well-formed l
 
 #### The Scope Also Filters the Listing
 
-`GET /functions` returns only the functions the presented key may invoke. A key scoped to one function sees that one alone, and `count` reflects that filtered list. Without this, any valid key would learn the name, id and invocation URL of every function on the instance — the restriction would apply to calling them but not to discovering them.
+`GET /functions` returns only the functions within the scope of the presented key. A key scoped to one function sees that one alone, and `count` reflects that filtered list. Without this, any valid key would learn the name, id and invocation URL of every function on the instance — the restriction would apply to calling them but not to discovering them.
 
 A superuser session is unrestricted and sees the full list.
 

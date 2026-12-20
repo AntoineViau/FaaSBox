@@ -506,13 +506,17 @@ func syncRecordToDisk(app core.App, record *core.Record, functionsDir string) er
 	}
 
 	// The three artefacts follow one rule: an empty field removes its file. A
-	// script left behind by a record that no longer carries one would keep the
-	// function listed and keep running code the database has forgotten — until a
-	// restart on a fresh filesystem stopped writing it, and the function turned
-	// into a 404 with nothing having been touched in between.
+	// script left behind by a record that no longer carries one would keep running
+	// code the database has forgotten — until a restart on a fresh filesystem
+	// stopped writing it, and the function turned into a 404 with nothing having
+	// been touched in between.
+	//
+	// A script made of blanks is an empty one: there is nothing in it to run, and
+	// Bun would start only to print nothing. It is weighed here and not where it is
+	// saved, so the record keeps what was typed: execution reads the disk.
 	scriptPath := filepath.Join(dir, "index.ts")
 	script := functionScript(app, record)
-	if script != "" {
+	if strings.TrimSpace(script) != "" {
 		if err := writeIfChanged(scriptPath, []byte(script), 0o644); err != nil {
 			return fmt.Errorf("failed to write index.ts for %s: %w", name, err)
 		}

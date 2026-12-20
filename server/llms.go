@@ -106,9 +106,11 @@ and survives a rename: use it once you have it.
     PUT    /api/faasbox/functions/{idOrName}/page-accounts            add or replace one
     DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME  delete one
 
-GET /functions answers {"functions":[{"id","name","invoke"}],"count"}. A 401
-means the key is missing or wrong, a 403 that it lacks canManage, has expired,
-or does not reach that function.
+GET /functions answers {"functions":[{"id","name","invoke"}],"count"}. A function
+without a script, such as a site served from its public/ folder, is listed too:
+invoking it answers 404 until it has one. A 401 means the key is missing or
+wrong, a 403 that it lacks canManage, has expired, or does not reach that
+function.
 
 ## The body of POST and PUT
 
