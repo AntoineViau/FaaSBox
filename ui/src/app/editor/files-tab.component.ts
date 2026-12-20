@@ -98,6 +98,8 @@ export class FilesTabComponent {
   readonly hasScript = input.required<boolean>();
   /** The function answers at a public address right now. */
   readonly published = input.required<boolean>();
+  /** The tab is on screen: the open one, with the tabs unfolded. */
+  readonly shown = input.required<boolean>();
   /** A showcase: writes are refused, and must not even be sent. */
   readonly demoMode = input(false);
 
@@ -115,8 +117,11 @@ export class FilesTabComponent {
   protected readonly notice = signal('');
   protected readonly deleting = signal(false);
 
-  /** Numbers the listings asked for: only the last one may land. */
+  /** Number the listings and the files asked for: only the last one may land. */
   private lastListing = 0;
+  private lastRead = 0;
+  /** The function on screen: what tells a switch from a return to the tab. */
+  private openedId = '';
 
   /** The server marks what may be deleted; the tab only reads the flag. */
   protected readonly selectedWritable = computed(() =>
@@ -136,16 +141,27 @@ export class FilesTabComponent {
   );
 
   constructor() {
-    // Only depends on the function: navigating writes the signals below and
-    // loads on its own, so re-running here would fight the navigation. Keyed on
-    // the id, so renaming the open function does not send the tab back to its
-    // root for a change that moved nothing.
+    // Navigating writes the signals below and loads on its own, so tracking
+    // them here would fight it. Keyed on the id, so renaming the open function
+    // does not send the tab back to its root for a change that moved nothing.
     //
     // A function without a script opens on public/, the folder it serves.
     // Untracked: saving an emptied script must not move what is on screen.
+    //
+    // The disk emits no event and a hidden tab is never destroyed, so coming
+    // back re-reads it. One effect for both: a function opened right on this
+    // tab is read once.
     effect(() => {
-      this.functionId();
-      untracked(() => this.enter(this.hasScript() ? '' : PUBLIC_DIR));
+      const id = this.functionId();
+      const shown = this.shown();
+      untracked(() => {
+        if (id !== this.openedId) {
+          this.openedId = id;
+          this.enter(this.hasScript() ? '' : PUBLIC_DIR);
+        } else if (shown) {
+          void this.reload(true);
+        }
+      });
     });
   }
 
@@ -169,13 +185,16 @@ export class FilesTabComponent {
    * the listing closes — index.ts, once the script is emptied. Public because
    * the editor calls it too: when it reloads the open function, and when that
    * function was saved, here or elsewhere.
+   *
+   * Quiet, for a reading nobody asked for: what is on screen stays until the
+   * answer replaces it, so neither half blinks nor loses its scroll position.
    */
-  async reload(): Promise<void> {
-    if (!(await this.loadLevel(this.functionId(), this.path()))) return;
+  async reload(quiet = false): Promise<void> {
+    if (!(await this.loadLevel(this.functionId(), this.path(), quiet))) return;
     const open = this.selected();
     if (!open) return;
     if (this.entries().some((e) => !e.dir && this.join(e.name) === open)) {
-      await this.openFile(open);
+      await this.openFile(open, quiet);
     } else {
       this.clearPane();
     }
@@ -218,6 +237,8 @@ export class FilesTabComponent {
   }
 
   private clearPane(): void {
+    this.lastRead++;
+    this.fileLoading.set(false);
     this.selected.set('');
     this.content.set('');
     this.notice.set('');
@@ -229,10 +250,12 @@ export class FilesTabComponent {
    * listing of the same level over a newer one: every move asks for its own
    * listing, so being the last one asked for covers the three.
    */
-  private async loadLevel(functionId: string, path: string): Promise<boolean> {
+  private async loadLevel(functionId: string, path: string, quiet = false): Promise<boolean> {
     const asked = ++this.lastListing;
-    this.loading.set(true);
-    this.listError.set('');
+    if (!quiet) {
+      this.loading.set(true);
+      this.listError.set('');
+    }
     let entries: FunctionFileEntry[] = [];
     let error = '';
     try {
@@ -247,21 +270,25 @@ export class FilesTabComponent {
     return !error;
   }
 
-  private async openFile(path: string): Promise<void> {
+  private async openFile(path: string, quiet = false): Promise<void> {
+    const asked = ++this.lastRead;
     this.selected.set(path);
-    this.content.set('');
-    this.notice.set('');
-    this.fileLoading.set(true);
-    try {
-      const file = await firstValueFrom(this.filesService.read(this.functionId(), path));
-      if (this.selected() !== path) return;
-      this.content.set(file.content);
-    } catch (e) {
-      if (this.selected() !== path) return;
-      this.notice.set(refusalMessage(e));
-    } finally {
-      this.fileLoading.set(false);
+    if (!quiet) {
+      this.content.set('');
+      this.notice.set('');
+      this.fileLoading.set(true);
     }
+    let content = '';
+    let notice = '';
+    try {
+      content = (await firstValueFrom(this.filesService.read(this.functionId(), path))).content;
+    } catch (e) {
+      notice = refusalMessage(e);
+    }
+    if (asked !== this.lastRead) return;
+    this.content.set(content);
+    this.notice.set(notice);
+    this.fileLoading.set(false);
   }
 
   protected async download(): Promise<void> {

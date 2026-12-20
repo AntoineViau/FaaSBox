@@ -390,6 +390,7 @@ import { ZardInputDirective } from '@shared/components/input';
                           [functionName]="fn.name"
                           [hasScript]="fn.script.trim() !== ''"
                           [published]="publicUrl() !== ''"
+                          [shown]="activeTab() === 'files' && editorOpen()"
                           [demoMode]="demoMode()"
                         />
                       }
@@ -980,7 +981,8 @@ export class EditorComponent implements OnInit {
       // A save writes or removes the files the record carries, this editor's own
       // saves included: they come back here as an echo. Not awaited: the tab
       // keeps its readings in order, and the two below must not wait for a disk.
-      void this.filesTab()?.reload();
+      // Quiet: nobody asked for it, so it must not move what is being read.
+      void this.filesTab()?.reload(true);
       if ((await this.envEditor()?.sync()) === 'conflict') raised.push('Environment');
     }
     if (change.everything || change.triggerFunctionIds.has(fn.id)) {
