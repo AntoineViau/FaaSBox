@@ -87,17 +87,15 @@ func pageFilesHandler(e *core.RequestEvent, functionsDir string, path invocation
 	return servePublicFile(e, visit, file)
 }
 
-// redirectToSite sends a reader of /f/{idOrName} to /f/{idOrName}/ when the
-// function has no script and public/index.html is there to answer. It reports
-// whether it answered the request, a fault of ours included.
+// redirectToSite sends a reader of /f/{idOrName} to /f/{idOrName}/ when
+// public/index.html is there to answer, whether the function has a script or
+// not: the two addresses give the same page. It reports whether it answered the
+// request, a fault of ours included.
 //
-// Whether there is a script is read off the disk, the way executeFunction does:
-// syncRecordToDisk removes index.ts when the record carries none.
+// It redirects rather than serving the file, whose relative links would resolve
+// one level too high. A write is never redirected: a 301 would lose its body.
 func redirectToSite(e *core.RequestEvent, functionsDir string, visit *pageVisit) (bool, error) {
 	if e.Request.Method != http.MethodGet && e.Request.Method != http.MethodHead {
-		return false, nil
-	}
-	if _, err := os.Stat(filepath.Join(functionsDir, visit.page.Id, "index.ts")); err == nil {
 		return false, nil
 	}
 	index, err := openIndexPage(functionsDir, visit.page.Id)
@@ -231,8 +229,8 @@ func redirectToFolder(e *core.RequestEvent, visit *pageVisit) error {
 // setPublicCache lets a browser keep what it receives and ask again every time.
 //
 // The redirect needs it as much as a file does: a browser keeps a bare 301 for
-// good, and /f/{idOrName} would go on redirecting after the function was given a
-// script. On a protected page no shared cache may keep anything.
+// good, and /f/{idOrName} would go on redirecting after public/index.html was
+// deleted. On a protected page no shared cache may keep anything.
 func setPublicCache(e *core.RequestEvent, visit *pageVisit) {
 	policy := "no-cache"
 	if visit.user != "" {

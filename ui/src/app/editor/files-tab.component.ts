@@ -15,6 +15,7 @@ import {
   entryCount,
   formatDate,
   formatSize,
+  holdsIndexPage,
   joinPath,
   readServerMessage,
   refusalMessage,
@@ -42,6 +43,7 @@ import { ZardIconComponent } from '@shared/components/icon';
         [functionId]="functionId()"
         [functionName]="functionName()"
         [path]="path()"
+        [pageReplacesScript]="pageReplacesScript()"
         [demoMode]="demoMode()"
         (up)="goUp()"
         (refresh)="reload()"
@@ -139,6 +141,10 @@ export class FilesTabComponent {
   readonly functionId = input.required<string>();
   /** Shown in the breadcrumb, never sent: the header must read like the sidebar. */
   readonly functionName = input.required<string>();
+  /** The saved script holds something to run. */
+  readonly hasScript = input.required<boolean>();
+  /** The function answers at a public address right now. */
+  readonly published = input.required<boolean>();
   /** A showcase: writes are refused, and must not even be sent. */
   readonly demoMode = input(false);
 
@@ -159,6 +165,18 @@ export class FilesTabComponent {
   /** The server marks what may be deleted; the tab only reads the flag. */
   protected readonly selectedWritable = computed(() =>
     this.entries().some((e) => e.writable && this.join(e.name) === this.selected()),
+  );
+
+  /**
+   * Visits get public/index.html instead of the script. Not while loading: the
+   * entries are then still those of the level just left.
+   */
+  protected readonly pageReplacesScript = computed(
+    () =>
+      this.published() &&
+      this.hasScript() &&
+      !this.loading() &&
+      holdsIndexPage(this.path(), this.entries()),
   );
 
   protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;

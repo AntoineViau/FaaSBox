@@ -32,7 +32,8 @@ import { ZardIconComponent } from '@shared/components/icon';
  *
  * `public/` is the folder a route publishes. The root carries a button that
  * leads there even when it does not exist yet: the first upload creates it, and
- * there is no row to click before that. Inside, the bar says who can read it.
+ * there is no row to click before that. Inside, the bar says who can read it,
+ * and that index.html takes the visits of a script when there is one.
  *
  * In a showcase every write is refused with a 403, which the interceptor reads
  * as a dead session: the button is disabled *and* the handler returns early, so
@@ -96,6 +97,14 @@ import { ZardIconComponent } from '@shared/components/icon';
         route, unless its page is protected by accounts. Keep secrets and databases out of it.
       </p>
     }
+    @if (pageReplacesScript()) {
+      <p
+        class="border-b border-yellow-500/30 bg-yellow-500/10 px-3 py-1.5 text-xs text-yellow-600 dark:text-yellow-500"
+      >
+        index.html answers visits (GET) to this function's public address. The script only answers
+        POST, PUT, PATCH and DELETE.
+      </p>
+    }
     @if (canUpload()) {
       <p class="border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
         Uploaded files live on this instance's disk only: they last as long as that disk does. They
@@ -115,6 +124,8 @@ export class FilesToolbarComponent {
   readonly functionName = input.required<string>();
   /** Current directory, relative to the function root. Empty means the root. */
   readonly path = input.required<string>();
+  /** index.html is on screen and takes the visits the script would answer. */
+  readonly pageReplacesScript = input.required<boolean>();
   /** A showcase: writes are refused, and must not even be sent. */
   readonly demoMode = input(false);
 

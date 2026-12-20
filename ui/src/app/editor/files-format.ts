@@ -22,6 +22,14 @@ export function acceptsFiles(path: string): boolean {
   return path === '' || isPublicLevel(path);
 }
 
+/**
+ * Whether a level is the top of `public/` and holds the page that answers visits
+ * to the function's public address, in place of its script.
+ */
+export function holdsIndexPage(path: string, entries: FunctionFileEntry[]): boolean {
+  return path === PUBLIC_DIR && entries.some((e) => !e.dir && e.name === 'index.html');
+}
+
 /** A name joined onto a level, the root being empty. */
 export function joinPath(path: string, name: string): string {
   return path ? `${path}/${name}` : name;

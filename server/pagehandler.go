@@ -22,9 +22,9 @@ import (
 // pageHandler answers /f/{idOrName}, and the writes on /f/{idOrName}/. path is
 // routedInvocation, recorded or not as mountPages decided.
 //
-// A function without a script has nothing to run. When it carries a site
-// instead, a reader is sent to its address, trailing slash included
-// (redirectToSite); as soon as there is a script, the function answers.
+// When the function carries a site, a reader is sent to its address, trailing
+// slash included (redirectToSite), script or not. The function answers the
+// writes, and the readers of a function without public/index.html.
 func pageHandler(e *core.RequestEvent, functionsDir string, path invocationPath) error {
 	visit, err := admitVisitor(e, path)
 	if visit == nil {

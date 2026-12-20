@@ -234,13 +234,45 @@ func TestSite_RootFallsBackToTheFunction(t *testing.T) {
 	}
 }
 
-// TestSite_TheFunctionKeepsItsAddress covers a function carrying both a script
-// and a site: its own address still runs it, and a write at the root of the
-// site does too.
-func TestSite_TheFunctionKeepsItsAddress(t *testing.T) {
+// TestSite_WithAScript covers a function carrying both: a reader gets the site
+// with and without the trailing slash, and nothing runs for it.
+func TestSite_WithAScript(t *testing.T) {
+	s := newTestSite(t, echoPageScript, map[string]string{"public/index.html": siteIndex})
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		res := s.ask(method, "/f/page?x=1")
+		wantStatus(t, method+" without the slash", res, 301)
+		wantHeader(t, method+" without the slash", res, "Location", "page/?x=1")
+		wantHeader(t, method+" without the slash", res, "Cache-Control", "no-cache")
+		wantStatus(t, method+" with the slash", s.ask(method, "/f/page/"), 200)
+	}
+	if body := s.ask(http.MethodGet, "/f/page/").Body.String(); body != siteIndex {
+		t.Errorf("body = %q, want public/index.html", body)
+	}
+	s.wantNoRun(t)
+
+	// The site leaves: the function answers its readers at once, at both.
+	if err := os.Remove(filepath.Join(s.dir, "public", "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/f/page", "/f/page/"} {
+		res := s.ask(http.MethodGet, path)
+		wantStatus(t, path+" without a site", res, 200)
+		if body := res.Body.String(); !strings.Contains(body, `"path":"`+path+`"`) {
+			t.Errorf("%s without a site: body = %s, want the envelope", path, body)
+		}
+	}
+}
+
+// TestSite_WritesReachTheFunction covers the other methods of a function
+// carrying both a script and a site: they run it at either address, and are
+// never redirected, which would lose their body.
+func TestSite_WritesReachTheFunction(t *testing.T) {
 	s := newTestSite(t, echoPageScript, map[string]string{"public/index.html": siteIndex})
 	for _, tc := range []struct{ method, path string }{
-		{http.MethodGet, "/f/page"},
+		{http.MethodPost, "/f/page"},
+		{http.MethodPut, "/f/page"},
+		{http.MethodPatch, "/f/page"},
+		{http.MethodDelete, "/f/page"},
 		{http.MethodPost, "/f/page/"},
 		{http.MethodPut, "/f/page/"},
 		{http.MethodPatch, "/f/page/"},
@@ -307,8 +339,7 @@ func TestSite_WithoutAScript(t *testing.T) {
 	wantStatus(t, "no index: nothing to redirect to", s.ask(http.MethodGet, "/f/page"), 404)
 	wantStatus(t, "no index: nothing at the root", s.ask(http.MethodGet, "/f/page/"), 404)
 
-	// A script appears: the function answers again, at once.
-	s.write(t, "public/index.html", siteIndex)
+	// A script appears and nothing else: the function answers, at once.
 	s.write(t, "index.ts", ranPageScript)
 	res := s.ask(http.MethodGet, "/f/page")
 	wantStatus(t, "with a script", res, 200)
@@ -597,6 +628,23 @@ func TestProtectedSite(t *testing.T) {
 		wantHeader(t, path+" signed in", res, "Cache-Control", "private, no-cache")
 	}
 	wantStatus(t, "absent, signed in", s.ask(http.MethodGet, "/f/page/absent", "Authorization", signedIn), 404)
+}
+
+// TestProtectedSite_WithAScript covers the redirection of a function carrying a
+// script: the visitor is checked before it, and nothing runs either way.
+func TestProtectedSite_WithAScript(t *testing.T) {
+	s := newTestSite(t, ranPageScript, map[string]string{"public/index.html": siteIndex})
+	mustSetPageAccount(t, s.app, s.fn.Id, pageUser, pagePassword)
+
+	signedOut := s.ask(http.MethodGet, "/f/page")
+	wantStatus(t, "signed out", signedOut, 401)
+	wantHeader(t, "signed out", signedOut, "Location", "")
+
+	signedIn := s.ask(http.MethodGet, "/f/page", "Authorization", basicAuth(pageUser, pagePassword))
+	wantStatus(t, "signed in", signedIn, 301)
+	wantHeader(t, "signed in", signedIn, "Location", "page/")
+	wantHeader(t, "signed in", signedIn, "Cache-Control", "private, no-cache")
+	s.wantNoRun(t)
 }
 
 // TestProtectedSite_PaysBcryptOnce covers the cost of a visit, and what must

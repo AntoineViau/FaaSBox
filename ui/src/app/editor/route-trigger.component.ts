@@ -56,8 +56,10 @@ export function publicPageUrl(pagesUrl: string, name: string): string {
         class="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-2 py-1.5 text-xs text-yellow-600 dark:text-yellow-500"
       >
         Anyone who has this address can run this function — no API key, no session — and read every
-        file of its public/ folder. Its stdout must be a response envelope (status, headers, body),
-        and whatever it echoes from the request has to be escaped.
+        file of its public/ folder. When public/index.html exists, visits (GET) get that page and
+        the script only answers POST, PUT, PATCH and DELETE. The stdout of the script must be a
+        response envelope (status, headers, body), and whatever it echoes from the request has to be
+        escaped.
       </p>
     } @else {
       <p

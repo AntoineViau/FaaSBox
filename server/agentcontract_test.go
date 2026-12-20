@@ -46,16 +46,18 @@ func TestWritingContractNamesNoTransport(t *testing.T) {
 	}
 }
 
-// TestWritingContractSaysWhatARoutePublishes covers the three sentences an agent
-// cannot guess: the folder goes out with the function, all of it is public, and
-// a link starting with "/" leaves the site — which is what a site generator
-// writes by default.
+// TestWritingContractSaysWhatARoutePublishes covers the sentences an agent
+// cannot guess: the folder goes out with the function, its index.html takes the
+// script's readers, all of it is public, and a link starting with "/" leaves the
+// site — which is what a site generator writes by default.
 func TestWritingContractSaysWhatARoutePublishes(t *testing.T) {
 	contract := strings.Join(strings.Fields(writingContract), " ")
 	point := contract[strings.Index(contract, " 5. "):]
 	for _, want := range []string{
 		"publishes the function's public/ folder",
 		"public/index.html answers at /f/{idOrName}/ itself",
+		"GET and HEAD get that page, with or without the trailing slash",
+		"the script only answers the other methods",
 		"Everything under public/ is readable by anyone",
 		"never put a secret",
 		"Link between files with relative paths",

@@ -775,7 +775,7 @@ It is not a field of [Instance Mode](#12-instance-mode) on purpose: that endpoin
 
 **No API key.** A function carrying [accounts](#16-protect-a-public-page) asks for HTTP Basic credentials (RFC 7617); one carrying none asks for nothing.
 
-Runs a function that a trigger of kind `"route"` publishes, for anyone who asks — or, on a protected page, for anyone who signs in — and answers with the response the function describes. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side. The same trigger serves the files of the function's `public/` folder, without running anything: see [Files of the site](#files-of-the-site) below.
+Runs a function that a trigger of kind `"route"` publishes, for anyone who asks — or, on a protected page, for anyone who signs in — and answers with the response the function describes. When the function has a `public/index.html`, `GET` and `HEAD` get that page instead. It is the one route into a function that takes no key; see [Serving a Public Page](03-writing-functions.md#serving-a-public-page) for the function's side. The same trigger serves the files of the function's `public/` folder, without running anything: see [Files of the site](#files-of-the-site) below.
 
 - **Where**: only on the host [`FAASBOX_PAGES_URL`](10-deployment.md#serving-public-pages) names, compared with the `Host` header as received. On that host nothing else answers — not the Editor, not `/api/`, not the admin, all `404`. On every other host, `/f/` answers `404` and runs nothing. Without the variable, no function is served: `/f/` answers `404` on every host and every method. A [demo instance](#what-a-demo-instance-refuses) serves it too, on `GET` and `HEAD`: the other methods answer `403` there, and no run is recorded in the execution history.
 - **Path Parameter**: `{idOrName}`, resolved by the [same rule](#which-one-the-segment-designates) as everywhere else.
@@ -804,15 +804,15 @@ curl -i -u alice:s3cret https://pages.example.com/f/dashboard
 
 | Request | Answer |
 |---|---|
-| any method, `/f/{idOrName}` | the function |
-| `GET`, `HEAD` `/f/{idOrName}`, when the function has **no script** and `public/index.html` exists | `301` to `{idOrName}/` |
+| `GET`, `HEAD` `/f/{idOrName}` | `301` to `{idOrName}/` when `public/index.html` exists, or the function when there is none |
 | `GET`, `HEAD` `/f/{idOrName}/` | `public/index.html`, or the function when there is none |
-| `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}/` | the function |
+| `POST`, `PUT`, `PATCH`, `DELETE` `/f/{idOrName}` or `/f/{idOrName}/` | the function |
 | `GET`, `HEAD` `/f/{idOrName}/css/site.css` | `public/css/site.css`, or `404` |
 | `GET`, `HEAD` `/f/{idOrName}/blog/` | `public/blog/index.html`, or `404` |
 | `GET`, `HEAD` `/f/{idOrName}/blog`, when `public/blog` is a folder | `301` to `blog/` |
 | any other method below `/f/{idOrName}/` | `404` |
 
+- **A function without a script** answers `404` wherever the table says *the function*.
 - **Nothing runs below `/f/{idOrName}/`.** A path that names no file is a `404` from the server. No execution slot is taken, nothing is written to the [execution logs](07-execution-logs.md), and a file is served while every slot is busy.
 - **The two redirects are relative** and keep the query string.
 - **Not served**, all `404`: anything outside `public/`, a name starting with a dot — except `.well-known` at the top of `public/` —, a symbolic link that leaves `public/`, anything that is not a regular file, the content of a folder without an `index.html`. When `public` itself is a symbolic link, nothing is.

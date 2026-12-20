@@ -378,6 +378,8 @@ import { ZardInputDirective } from '@shared/components/input';
                         <app-files-tab
                           [functionId]="fn.id"
                           [functionName]="fn.name"
+                          [hasScript]="fn.script.trim() !== ''"
+                          [published]="publicUrl() !== ''"
                           [demoMode]="demoMode()"
                         />
                       }

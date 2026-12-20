@@ -41,13 +41,14 @@ import (
 
 // The three patterns /f/ is registered on, and what the gate recognises.
 //
-// They split on the method at the root of the site: GET and HEAD read
-// public/index.html and fall back to the function, while a write there always
-// reaches the function — the fallback shows the function's page, and a form in
-// it posts back to the same address. Below the root nothing ever runs: each
-// robot asking for a path that does not exist would take an execution slot.
+// The root of the site answers the same with and without its trailing slash, and
+// splits on the method: GET and HEAD read public/index.html — through a redirect
+// when the slash is missing — and fall back to the function, while a write always
+// reaches the function, so a form in either page posts back to the same address.
+// Below the root nothing ever runs: each robot asking for a path that does not
+// exist would take an execution slot.
 const (
-	pageRoute      = "/f/{name}"           // the function, every method
+	pageRoute      = "/f/{name}"           // GET and HEAD: to the slash when there is a site; else the function
 	pageRootRoute  = "/f/{name}/{$}"       // POST, PUT, PATCH, DELETE: the function
 	pageFilesRoute = "/f/{name}/{path...}" // GET and HEAD: public/, then the function at the root
 )

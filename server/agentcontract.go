@@ -22,7 +22,8 @@ package main
 // agent as much as for us.
 
 // writingContract is the opening paragraph and the first five points, and
-// nothing that names a transport: no tool, no route, no verb.
+// nothing that names a transport: no tool, no route, no verb of the agent's own
+// calls. The GET and HEAD of point 5 are a visitor's, on the public page.
 //
 // The opening paragraph carries the disk, because an agent that had only "a
 // separate subprocess" read it as "stateless", and refused its user a database
@@ -109,10 +110,13 @@ What you need to know before writing one:
    The same trigger publishes the function's public/ folder: each file answers
    at /f/{idOrName}/ followed by its path, without running the function, and
    public/index.html answers at /f/{idOrName}/ itself. A site needs no script at
-   all. Everything under public/ is readable by anyone: never put a secret, a
-   database or a source file there. Link between files with relative paths — a
-   path starting with "/" leaves the site. Names starting with a dot are not
-   served, and a path that names no file is a 404, never a run.`
+   all. When public/index.html exists, GET and HEAD get that page, with or
+   without the trailing slash, and the script only answers the other methods: do
+   not add that file to a function whose script must answer a GET, such as an
+   OAuth callback. Everything under public/ is readable by anyone: never put a
+   secret, a database or a source file there. Link between files with relative
+   paths — a path starting with "/" leaves the site. Names starting with a dot
+   are not served, and a path that names no file is a 404, never a run.`
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.

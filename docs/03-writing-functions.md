@@ -259,12 +259,13 @@ Nothing runs: the server reads the file itself. A page with twenty images costs 
 
 **Everything in `public/` is public.** Whoever can open the page can read every file of the folder, linked or not. Never put a secret, a database or a source file there — and remember that whatever your function writes into `public/` is published too. Accounts protect the files along with the page ([Protecting the Page with Accounts](05-triggers.md#protecting-the-page-with-accounts)).
 
-Four rules complete the picture:
+Three rules complete the picture:
 
 - **Names starting with a dot are not served**: `.env` or `.git` answer `404`. The one exception is `.well-known/` at the top of `public/`, where `security.txt` and proofs of domain ownership live.
 - **A folder is never listed.** Without an `index.html`, it answers `404`. A path that names no file answers `404` too: your function does not run for it.
-- **A function can have both a script and a site.** `/f/<name>` runs the function, and `/f/<name>/`, with its slash, shows `public/index.html`. Without that file, `/f/<name>/` runs the function as well. `POST`, `PUT`, `PATCH` and `DELETE` on either address always reach the function.
-- **Without a script, both addresses show the site**: `/f/<name>` redirects to `/f/<name>/`.
+- **A function can have both a script and a site.** When `public/index.html` exists, a visit (`GET` or `HEAD`) shows it, with or without the trailing slash: `/f/<name>` redirects to `/f/<name>/`. The script answers `POST`, `PUT`, `PATCH` and `DELETE` at either address, so a form in your page can post to it. Without `public/index.html`, the script answers everything.
+
+> **Adding `public/index.html` takes the visits away from your script.** Some callers use `GET` and expect the script: an OAuth provider sending the user back with `?code=…`, a service that checks your webhook address before using it. They would receive the page, with a `200` and no error. Keep such a script in a function that has no `public/index.html`.
 
 There is no rewriting for single-page applications: an address your client-side router invented answers `404` when it is opened directly. Use a router that keeps its state after a `#`.
 
