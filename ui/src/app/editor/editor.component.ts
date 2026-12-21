@@ -199,6 +199,7 @@ import { ZardInputDirective } from '@shared/components/input';
                  name, which is the one /invoke and /f/ answer to right now. -->
             <app-invoke-hint
               [name]="fn.name"
+              [runsScript]="!fn.scriptDisabled"
               [publicUrl]="publicUrl()"
               [functionId]="fn.id"
               [hasRoute]="hasActiveRoute()"

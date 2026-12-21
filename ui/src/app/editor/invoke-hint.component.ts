@@ -25,10 +25,16 @@ import { ZardIconComponent } from '@shared/components/icon';
  * written meant leaving the product. The banner names the route in place, and
  * the dialog carries the whole call, ready to paste.
  *
- * A public function gets a second line: its address on the pages host, as a
- * link, with a button that copies it. It has no curl example — a page is visited, not called with a key —
- * and it only names what answers right now: no route active, or no page
- * served, and the line is not there.
+ * That first line only shows while the saved script is active: with the script
+ * disabled, /invoke answers 404 and the example would be a command that cannot
+ * work. A sentence takes its place when no public address answers either, so
+ * that the banner is never empty.
+ *
+ * A public function gets its address on the pages host, as a link, with a
+ * button that copies it, and under it the methods that address answers to and
+ * the fact that it takes no API key. It has no curl example — a page is
+ * visited, not called with a key — and it only names what answers right now: no
+ * route active, or no page served, and neither line is there.
  *
  * Under it, who may open that page: the accounts that protect it
  * (page-accounts.component.ts, autonomous, writing at once). They sit here and
@@ -46,16 +52,22 @@ import { ZardIconComponent } from '@shared/components/icon';
   imports: [PageAccountsComponent, RouterLink, ZardButtonComponent, ZardIconComponent],
   template: `
     <div class="flex flex-col gap-0.5 border-b border-border px-4 py-1.5 text-xs">
-      <div class="flex items-center gap-3">
-        <code class="font-mono text-muted-foreground">POST /invoke/{{ name() }}</code>
-        <button
-          type="button"
-          class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          (click)="open()"
-        >
-          Example with curl
-        </button>
-      </div>
+      @if (runsScript()) {
+        <div class="flex items-center gap-3">
+          <code class="font-mono text-muted-foreground">POST /invoke/{{ name() }}</code>
+          <button
+            type="button"
+            class="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            (click)="open()"
+          >
+            Example with curl
+          </button>
+        </div>
+      } @else if (!publicUrl()) {
+        <p class="text-muted-foreground">
+          The script is disabled and there is no public page: nothing answers for this function yet.
+        </p>
+      }
       @if (publicUrl()) {
         <div class="flex items-center gap-1">
           <span class="shrink-0 text-muted-foreground">Public page: </span>
@@ -80,6 +92,9 @@ import { ZardIconComponent } from '@shared/components/icon';
             />
           </button>
         </div>
+        <p class="text-muted-foreground">
+          Answers {{ publicMethods() }}, without an API key.
+        </p>
       }
       <app-page-accounts
         [functionId]="functionId()"
@@ -140,13 +155,18 @@ import { ZardIconComponent } from '@shared/components/icon';
 export class InvokeHintComponent {
   /** The saved name of the open function — the one /invoke answers to today. */
   readonly name = input.required<string>();
+  /** The saved function runs its script: it is not disabled. */
+  readonly runsScript = input.required<boolean>();
   /** The public address of the function, or '' when nothing serves it. */
   readonly publicUrl = input('');
   /** What the accounts of the page are keyed on. */
   readonly functionId = input.required<string>();
   /** An active route publishes the function, served or not: its accounts show. */
   readonly hasRoute = input(false);
-  /** A showcase lists the accounts and closes every gesture that writes one. */
+  /**
+   * A showcase lists the accounts and closes every gesture that writes one. Its
+   * public address refuses writes too, which publicMethods says.
+   */
   readonly demoMode = input(false);
 
   private readonly pageAccounts = viewChild(PageAccountsComponent);
@@ -169,6 +189,16 @@ export class InvokeHintComponent {
   -H "X-API-Key: fbx_your_key_here" \\
   -H "Content-Type: application/json" \\
   -d '{"hello":"world"}'`,
+  );
+
+  /**
+   * What the public address answers to. With the script disabled there are only
+   * files to read; a showcase refuses every write, whatever the function.
+   */
+  protected readonly publicMethods = computed(() =>
+    this.runsScript() && !this.demoMode()
+      ? 'GET, HEAD, POST, PUT, PATCH and DELETE'
+      : 'GET and HEAD',
   );
 
   /** Public because the editor reloads the open function, and the accounts with it. */
