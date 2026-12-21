@@ -5,7 +5,6 @@ import {
   inject,
   input,
   model,
-  output,
   signal,
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -15,7 +14,6 @@ import { FunctionsService } from '@/editor/functions.service';
 import { CodeEditorComponent } from '@/editor/code-editor.component';
 import { HeaderEditorComponent } from '@/editor/header-editor.component';
 import { headerRecord, type HeaderRow } from '@/editor/request-headers';
-import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import { ZardButtonComponent } from '@shared/components/button';
 import { ZardIconComponent } from '@shared/components/icon';
 
@@ -25,38 +23,10 @@ import { ZardIconComponent } from '@shared/components/icon';
   imports: [ZardButtonComponent, ZardIconComponent, CodeEditorComponent, HeaderEditorComponent],
   template: `
     <div class="flex h-full flex-col">
-      <!-- Toolbar. Run sits right after the label it acts on; only the fold
-           control is pushed to the far end. -->
+      <!-- Bar: what the panel is, whether something is running, and the fold
+           control at the far end. Run and Save are on the editor's tab bar. -->
       <div class="flex items-center gap-2 border-b border-border px-3 py-1.5">
         <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Runner</span>
-        <!-- The hint goes on the wrapper: a disabled button gets no hover
-             event, so a title placed on it would never show. -->
-        <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-          <button
-            z-button
-            [zType]="dirty() ? 'outline' : 'default'"
-            zSize="sm"
-            [disabled]="busy() || !functionName() || demoMode()"
-            (click)="open.set(true); run.emit()"
-          >
-            <z-icon zType="zap" class="mr-1.5 h-4 w-4" />
-            Run
-          </button>
-        </span>
-        @if (dirty()) {
-          <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-            <button
-              z-button
-              zType="default"
-              zSize="sm"
-              [disabled]="busy() || !functionName() || demoMode()"
-              (click)="open.set(true); saveAndRun.emit()"
-            >
-              <z-icon zType="save" class="mr-1.5 h-4 w-4" />
-              Save and run
-            </button>
-          </span>
-        }
         @if (busy()) {
           <span class="flex items-center text-xs text-muted-foreground">
             <z-icon zType="loader-circle" class="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -178,33 +148,13 @@ export class RunnerComponent {
    */
   readonly functionId = input.required<string>();
   readonly functionName = input.required<string>();
-  /** Saving and running are one action, driven by the editor: it owns the flag. */
+  /** An execution is under way. The editor owns the flag, as it owns Run. */
   readonly busy = input(false);
   /**
-   * True while the buffer differs from what the server holds. The editor owns
-   * it, like busy: the runner has no view on the edit buffer.
-   */
-  readonly dirty = input(false);
-  /**
    * A showcase keeps the panel on screen — it is part of what the instance is
-   * there to display — and closes the two buttons that would execute something.
+   * there to display — and closes the headers, the body and the execution.
    */
   readonly demoMode = input(false);
-
-  /**
-   * Asks the editor to call execute() straight away. /invoke runs the file on
-   * disk, so this diagnoses the last saved version — which is the point when
-   * nothing was edited.
-   */
-  readonly run = output<void>();
-
-  /**
-   * Asks the editor to save the buffer first, then call execute(). Only offered
-   * while the two differ, so it disappears once there is nothing left to save.
-   */
-  readonly saveAndRun = output<void>();
-
-  protected readonly DEMO_MODE_HINT = DEMO_MODE_HINT;
 
   /**
    * The body, as text and nothing else. It used to be parsed before leaving and
@@ -226,8 +176,7 @@ export class RunnerComponent {
 
   /**
    * Unfolded or folded onto its bar. Two-way, since the editor sizes the panel
-   * from it. A run started from the folded bar unfolds it: the result is what
-   * the click was for.
+   * from it and unfolds it on a run.
    */
   readonly open = model(true);
 
@@ -250,7 +199,7 @@ export class RunnerComponent {
     });
   }
 
-  /** Called by the editor once the save went through. */
+  /** Called by the editor, whose tab bar carries Run. */
   async execute(): Promise<void> {
     if (this.demoMode()) return;
     const name = this.functionName();

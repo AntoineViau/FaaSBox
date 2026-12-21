@@ -428,9 +428,9 @@ Three things come with it:
 The FaaSBox Editor includes a built-in **Runner** panel that lets you test your function without leaving the browser.
 
 1. Open your function in the Editor.
-2. The **Runner** panel sits below the code. If it is folded, click the arrow at the right of its bar — or just click **Run**, which unfolds it. The tabs above fold the same way, with the arrow at the right of the tab bar, and the Runner then takes the whole height; clicking a tab unfolds them. The two are never folded at once: folding one unfolds the other.
+2. The **Runner** panel sits below the code. If it is folded, click the arrow at the right of its bar — or just click **Run**, at the right of the tab bar, which unfolds it. The tabs above fold the same way, with the arrow at the right of the tab bar, and the Runner then takes the whole height; clicking a tab unfolds them. The two are never folded at once: folding one unfolds the other.
 3. Set the **headers** on the left, and type the **body** on the right (it defaults to `{}`).
-4. Click **Run**, or **Save and run** if you changed something.
+4. Click **Run**. If you changed something, click **Save** first.
 
 The result appears in the row underneath, and it belongs to that run alone: switch function and it clears rather than following you. What you see under a function is always that function's own output, or nothing at all. It carries:
 
@@ -450,21 +450,23 @@ The Editor is not the only author. A function written through the [management AP
 
 The body and each header list are capped at **16,384 characters**, which is generous for an example of a call and deliberately too small to be an archive of one — the sample travels with the function every time the Editor lists them. Over the cap, the save is refused and the message names the field.
 
-Because they belong to the function, they are written by the same **Save** as the rest: change the body alone and the Save button appears next to the name field, exactly as it does for the script. Without saving, the sample is not lost — the call still goes out with what is on screen — it is simply not there the next time you open the function.
+Because they belong to the function, they are written by the same **Save** as the rest: change the body alone and **Save** appears at the right of the tab bar, exactly as it does for the script. Without saving, the sample is not lost — the call still goes out with what is on screen — it is simply not there the next time you open the function.
 
 One thing to be clear about: an encrypted-at-rest field is not a vault. Anyone who can read this function reads its sample, and the Editor shows it to them. Paste the *shape* of the signed request you need to test, not a live secret — a production webhook secret, a real bearer token, a customer's payload. If you need a real value to run a test, put it in the [Environment](04-environment-variables.md) tab and have your function read it from there.
 
 The Runner calls `POST /invoke/{name}`, the same route as any outside caller, so what your function receives is the ordinary envelope built by the server. Two consequences worth knowing. Your browser adds headers of its own — `user-agent`, `accept` and a few more — exactly as any HTTP client would. And the [four headers that never reach a function](#the-rules-for-headers-and-query) do not reach it from here either: type `Authorization` or `X-API-Key` and the Runner tells you, on the spot, that it will not arrive.
 
-### Run and Save and run
+### Run and Save
 
-**Run** is always there. It executes what the server holds: the Runner calls the same `/invoke/{name}` endpoint as any other caller, and that endpoint runs the file on disk. Nothing is saved, so what you get is your last saved version.
+Both sit at the right of the tab bar, so you reach them from any of the six tabs, and with the tabs folded.
 
-**Save and run** only appears while what is on your screen differs from what is saved, and it disappears as soon as the save goes through. It writes the name, the script, the `package.json` and the sample call, then invokes. That is the button to use to test what you just typed — without saving, `/invoke` would never see it. If your `package.json` changed, saving starts the dependency install and the run waits for it to finish rather than executing against stale dependencies.
+**Run** is always there. It executes what the server holds: the Runner calls the same `/invoke/{name}` endpoint as any other caller, and that endpoint runs the file on disk. Nothing is saved, so what you get is your last saved version. It is greyed out while a run or a save is under way, and on a function whose script is disabled, which has nothing to run.
 
-The rule of thumb: if **Save and run** is on screen, **Run** is about to test something other than what you are looking at.
+**Save** only appears while what is on your screen differs from what is saved, and it disappears as soon as the save goes through. It writes the name, the script and its **Disable script** box, the `package.json` and the sample call, and executes nothing. To test what you just typed, click **Save**, then **Run** — without saving, `/invoke` would never see it. `Ctrl+S` saves too. If your `package.json` changed, saving starts the dependency install and the run waits for it to finish rather than executing against stale dependencies.
 
-Nothing is executed if the save itself fails — the server refusing the record, for instance. Fix what the message reports and click again. Your environment variables are not part of this: the **Environment** tab has its own **Save**, and neither **Save** nor **Save and run** touches your secrets.
+The rule of thumb: if **Save** is on screen, **Run** is about to test something other than what you are looking at. The sample is the exception: the call always goes out with the body and the headers on screen, saved or not.
+
+If the save fails — the server refusing the record, for instance — nothing is written and **Save** stays on screen. Fix what the message reports and click again. Your environment variables are not part of this: the **Environment** tab has its own **Save**, and the function's never touches your secrets.
 
 This is the fastest way to iterate on a function. You can also use `curl` for automated testing (see [06 - API Keys and Security](06-api-keys-and-security.md)).
 

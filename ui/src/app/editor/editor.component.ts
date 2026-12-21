@@ -178,12 +178,10 @@ import { ZardInputDirective } from '@shared/components/input';
              instead of crushing the code to nothing. -->
         <div class="flex flex-1 flex-col overflow-hidden max-md:overflow-y-auto">
           @if (store.selectedFunction(); as fn) {
-            <!-- Name field, and the one Save of the function: it records the
-                 name, the script and the package.json, from any of the tabs. -->
-            <div class="flex items-center gap-2 border-b border-border px-4 py-2">
-              <!-- The hint goes on the wrapper of every control the demo mode
-                   closes: a disabled element receives no hover event, so a
-                   title on it would never show. -->
+            <!-- Name field. The hint goes on the wrapper of every control the
+                 demo mode closes: a disabled element receives no hover event,
+                 so a title on it would never show. -->
+            <div class="flex items-center border-b border-border px-4 py-2">
               <span class="flex-1" [title]="demoMode() ? DEMO_MODE_HINT : ''">
                 <input
                   z-input
@@ -195,23 +193,6 @@ import { ZardInputDirective } from '@shared/components/input';
                   class="h-8 w-full text-sm"
                 />
               </span>
-              <!-- Shown while there is something to save, and on a showcase,
-                   where nothing can become dirty: the button is part of what
-                   the instance is there to display. -->
-              @if (nameScriptOrSampleDirty() || demoMode()) {
-                <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
-                  <button
-                    z-button
-                    zType="default"
-                    zSize="sm"
-                    [zDisabled]="demoMode()"
-                    (click)="save()"
-                  >
-                    <z-icon zType="save" class="mr-1.5 h-4 w-4" />
-                    Save
-                  </button>
-                </span>
-              }
             </div>
 
             <!-- How to call this function from outside. It names the saved
@@ -305,6 +286,40 @@ import { ZardInputDirective } from '@shared/components/input';
                     </button>
                   }
                 </nav>
+                <!-- The two commands of the open function, on the tab bar and
+                     not in a tab: they are reached from the six of them, and
+                     with the tabs folded. Save, while it shows, is what says
+                     that Run is about to execute something else than the
+                     screen. A showcase never has anything to save and shows it
+                     all the same: the button is part of what is on display. -->
+                <div class="flex shrink-0 items-center gap-2 px-2">
+                  <span [title]="runHint()">
+                    <button
+                      z-button
+                      [zType]="isDirty() ? 'outline' : 'default'"
+                      zSize="sm"
+                      [zDisabled]="running() || saving() || fn.scriptDisabled || demoMode()"
+                      (click)="run()"
+                    >
+                      <z-icon zType="zap" class="h-4 w-4 md:mr-1.5" />
+                      <span class="max-md:sr-only">Run</span>
+                    </button>
+                  </span>
+                  @if (isDirty() || demoMode()) {
+                    <span [title]="demoMode() ? DEMO_MODE_HINT : ''">
+                      <button
+                        z-button
+                        zType="default"
+                        zSize="sm"
+                        [zDisabled]="demoMode()"
+                        (click)="save()"
+                      >
+                        <z-icon zType="save" class="h-4 w-4 md:mr-1.5" />
+                        <span class="max-md:sr-only">Save</span>
+                      </button>
+                    </span>
+                  }
+                </div>
                 <button
                   z-button
                   zType="ghost"
@@ -438,10 +453,7 @@ import { ZardInputDirective } from '@shared/components/input';
                 [open]="showRunner()"
                 (openChange)="onRunnerOpenChange($event)"
                 [busy]="running()"
-                [dirty]="isDirty()"
                 [demoMode]="demoMode()"
-                (run)="run()"
-                (saveAndRun)="saveAndRun()"
               />
             </div>
           } @else {
@@ -634,7 +646,25 @@ export class EditorComponent implements OnInit {
    * function it was sent for. It never becomes the base by itself: it only
    * lets the merge recognise that save's echo (cf. mergeBuffers).
    */
-  private inFlight: { id: string; fields: BufferFields } | null = null;
+  private readonly inFlight = signal<{ id: string; fields: BufferFields } | null>(null);
+
+  /**
+   * The open function has a save under way, read off the one above rather than
+   * kept beside it. Run waits for it: until the answer is in, the file on disk
+   * may still be the previous version.
+   */
+  protected readonly saving = computed(() => {
+    const fn = this.store.selectedFunction();
+    return !!fn && this.inFlight()?.id === fn.id;
+  });
+
+  /** Why Run is closed, when it is for longer than a round trip. */
+  protected readonly runHint = computed(() => {
+    if (this.demoMode()) return DEMO_MODE_HINT;
+    return this.store.selectedFunction()?.scriptDisabled
+      ? 'The script is disabled: there is nothing to run.'
+      : '';
+  });
 
   protected readonly NO_CONFLICT: ReadonlySet<ConflictPart> = new Set();
   /** The parts a remote change collided with, until the banner is answered. */
@@ -700,23 +730,20 @@ export class EditorComponent implements OnInit {
   });
 
   /**
-   * What the Save next to the name field answers for. It writes every field it
-   * can, but it only shows up for these three: a package.json edited alone
-   * already has the banner and its button, and a second call to action on the
-   * same record would just ask twice for the same click.
+   * The screen left what the server holds, on any field Save writes: what shows
+   * Save, and turns Run into an outline. The package.json is in here although
+   * its banner carries a Save too: a Run with nothing beside it has to mean that
+   * what runs is what is on screen, and one exception would undo that.
    *
-   * The sample is in here rather than off on its own, and it is a trade taken
-   * knowingly: typing a test body now makes `Save and run` appear where `Run`
-   * used to be enough. That is honest — something is unsaved — and it is the
-   * price of the sample surviving a change of function.
+   * The sample is in here as well, a trade taken knowingly: typing a test body
+   * is enough to show Save. That is honest — something is unsaved — and it is
+   * the price of the sample surviving a change of function.
+   *
+   * Environment lives in its own tab, with its own Save: it is not part of this.
    */
-  protected readonly nameScriptOrSampleDirty = computed(
-    () => this.nameDirty() || this.scriptDirty() || this.sampleDirty(),
-  );
-
-  /** Environment lives in its own tab, with its own Save: it is not part of this. */
   protected readonly isDirty = computed(
-    () => this.nameScriptOrSampleDirty() || this.packageJsonDirty(),
+    () =>
+      this.nameDirty() || this.scriptDirty() || this.sampleDirty() || this.packageJsonDirty(),
   );
 
   constructor() {
@@ -1031,7 +1058,8 @@ export class EditorComponent implements OnInit {
    */
   private mergeOpenBuffers(fn: FaasboxFunction): ConflictPart[] {
     const remote = bufferFieldsOf(fn);
-    const inFlight = this.inFlight?.id === fn.id ? this.inFlight.fields : null;
+    const sending = this.inFlight();
+    const inFlight = sending?.id === fn.id ? sending.fields : null;
     const { merged, conflicts } = mergeBuffers(
       this.bufferBase ?? remote,
       this.localBuffers(),
@@ -1096,11 +1124,10 @@ export class EditorComponent implements OnInit {
     }
   }
 
-  /** Returns false when nothing was written, so callers can stop there. */
-  protected async save(): Promise<boolean> {
-    if (this.demoMode()) return false;
+  protected async save(): Promise<void> {
+    if (this.demoMode()) return;
     const fn = this.store.selectedFunction();
-    if (!fn) return false;
+    if (!fn) return;
 
     const sent = this.localBuffers();
     // Its echo may be re-read before this response is back: the merge has to
@@ -1108,7 +1135,7 @@ export class EditorComponent implements OnInit {
     // The base does not move until the answer says this version is the one
     // the server holds.
     const inFlight = { id: fn.id, fields: sent };
-    this.inFlight = inFlight;
+    this.inFlight.set(inFlight);
 
     try {
       // The store holds the saved record, so the unsaved markers clear as soon
@@ -1121,45 +1148,30 @@ export class EditorComponent implements OnInit {
       if (this.store.selectedFunction()?.updated === updated.updated) {
         this.bufferBase = bufferFieldsOf(updated);
       }
-      return true;
     } catch (e) {
       // The reason lives in the response body: a name outside the naming rule
       // is refused there, and the message names both the name and the rule.
       alert(`Failed to save: ${errorText(e)}`);
-      return false;
     } finally {
-      if (this.inFlight === inFlight) this.inFlight = null;
+      if (this.inFlight() === inFlight) this.inFlight.set(null);
     }
   }
 
   /**
-   * Runs what the server already holds. /invoke executes the file on disk, so
-   * this is the last saved version — which is the whole point when the buffer
-   * has not been touched. The runner only offers Save and run past that.
+   * Runs what the server already holds, and saves nothing. /invoke executes the
+   * file on disk, so this is the last saved version, whatever is on screen: the
+   * Save beside the button is what says the two differ. A package.json saved
+   * just before is covered too: the invocation waits for the install the save
+   * started rather than running against stale dependencies.
+   *
+   * It unfolds the Runner: the result is what the click was for.
    */
   protected async run(): Promise<void> {
-    if (this.running()) return;
+    if (this.running() || this.saving()) return;
+    this.showRunner.set(true);
     this.running.set(true);
     try {
       await this.runner()?.execute();
-    } finally {
-      this.running.set(false);
-    }
-  }
-
-  /**
-   * The runner posts to /invoke, which executes the file on disk: saving first
-   * is what makes it diagnose the code on screen. A changed package.json is
-   * saved along with the script, and the invocation waits for the install the
-   * save triggers rather than running against stale dependencies.
-   */
-  protected async saveAndRun(): Promise<void> {
-    if (this.running()) return;
-    this.running.set(true);
-    try {
-      if (await this.save()) {
-        await this.runner()?.execute();
-      }
     } finally {
       this.running.set(false);
     }
