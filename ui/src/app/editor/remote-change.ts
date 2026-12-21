@@ -43,20 +43,23 @@ export type ConflictPart = (typeof CONFLICT_PARTS)[number];
  */
 export type BufferFields = Pick<
   FaasboxFunction,
-  'name' | 'script' | 'packageJson' | 'sampleBody' | 'sampleHeaders'
+  'name' | 'script' | 'scriptDisabled' | 'packageJson' | 'sampleBody' | 'sampleHeaders'
 >;
 
 const BUFFER_FIELDS: (keyof BufferFields)[] = [
   'name',
   'script',
+  'scriptDisabled',
   'packageJson',
   'sampleBody',
   'sampleHeaders',
 ];
 
+/** The switch belongs to the Script part: it is set in that tab, above the code. */
 const PART_OF: Record<keyof BufferFields, ConflictPart> = {
   name: 'Name',
   script: 'Script',
+  scriptDisabled: 'Script',
   packageJson: 'package.json',
   sampleBody: 'Runner sample',
   sampleHeaders: 'Runner sample',
@@ -71,6 +74,7 @@ export function bufferFieldsOf(fn: FaasboxFunction): BufferFields {
   return {
     name: fn.name,
     script: fn.script,
+    scriptDisabled: fn.scriptDisabled,
     packageJson: fn.packageJson,
     sampleBody: fn.sampleBody,
     sampleHeaders: serializeHeaders(readSampleHeaders(fn.sampleHeaders)),
@@ -112,12 +116,25 @@ export function mergeBuffers(
     const from = echo ? inFlight[field] : base[field];
     if (remote[field] === from || local[field] === remote[field]) continue;
     if (local[field] === from) {
-      merged[field] = remote[field];
+      takeField(merged, remote, field);
       continue;
     }
     conflicts.add(PART_OF[field]);
   }
   return { merged, conflicts: [...conflicts] };
+}
+
+/**
+ * Copies one field across. Generic so the field keeps its own type: indexed by
+ * the union of the keys, the target would accept only what is common to a
+ * string and a boolean, which is nothing.
+ */
+function takeField<K extends keyof BufferFields>(
+  to: BufferFields,
+  from: BufferFields,
+  field: K,
+): void {
+  to[field] = from[field];
 }
 
 /**

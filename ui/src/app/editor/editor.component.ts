@@ -340,19 +340,36 @@ import { ZardInputDirective } from '@shared/components/input';
                     @switch (t.slug) {
                       @case ('script') {
                         <div class="flex h-full flex-col">
-                          @if (!localScript().trim()) {
-                            <p
-                              class="border-b border-border px-4 py-2 text-xs text-muted-foreground"
+                          <!-- Saved with Save, like the name and the script. A
+                               native box: no Zard checkbox is vendored. -->
+                          <div class="border-b border-border px-4 py-2">
+                            <label
+                              class="flex w-fit cursor-pointer items-center gap-1.5"
+                              [title]="demoMode() ? DEMO_MODE_HINT : ''"
                             >
-                              No script: this function only serves the files of its public/ folder,
-                              through a public route. Add them in the Files tab.
-                            </p>
-                          }
-                          <div class="min-h-0 flex-1">
+                              <input
+                                type="checkbox"
+                                class="h-3.5 w-3.5 accent-primary"
+                                [checked]="localScriptDisabled()"
+                                [disabled]="demoMode()"
+                                (change)="localScriptDisabled.set($any($event.target).checked)"
+                              />
+                              <span class="text-xs">Disable script</span>
+                            </label>
+                            @if (localScriptDisabled()) {
+                              <p class="mt-1 text-xs text-muted-foreground">
+                                This function runs no code: it only serves the files of its public/
+                                folder, through a public route. Add them in the Files tab.
+                              </p>
+                            }
+                          </div>
+                          <!-- Kept on screen, read-only: the script stays stored,
+                               and turning the box off runs it again. -->
+                          <div class="min-h-0 flex-1" [class.opacity-50]="localScriptDisabled()">
                             <app-code-editor
                               [content]="localScript()"
                               language="typescript"
-                              [readOnly]="demoMode()"
+                              [readOnly]="demoMode() || localScriptDisabled()"
                               (contentChange)="localScript.set($event)"
                             />
                           </div>
@@ -388,7 +405,7 @@ import { ZardInputDirective } from '@shared/components/input';
                         <app-files-tab
                           [functionId]="fn.id"
                           [functionName]="fn.name"
-                          [hasScript]="fn.script.trim() !== ''"
+                          [runsScript]="!fn.scriptDisabled"
                           [published]="publicUrl() !== ''"
                           [shown]="activeTab() === 'files' && editorOpen()"
                           [demoMode]="demoMode()"
@@ -537,6 +554,8 @@ export class EditorComponent implements OnInit {
 
   protected readonly localName = signal('');
   protected readonly localScript = signal('');
+  /** The Disable script box: a field of the record, written by Save with the script. */
+  protected readonly localScriptDisabled = signal(false);
   protected readonly localPackageJson = signal('');
   /**
    * The sample call, held here like the script and for the same reason: it is a
@@ -671,6 +690,15 @@ export class EditorComponent implements OnInit {
     );
   });
 
+  /** The script, or its Disable box, left what the record holds: the Script part. */
+  private readonly scriptDirty = computed(() => {
+    const fn = this.store.selectedFunction();
+    return (
+      !!fn &&
+      (this.localScript() !== fn.script || this.localScriptDisabled() !== fn.scriptDisabled)
+    );
+  });
+
   /**
    * What the Save next to the name field answers for. It writes every field it
    * can, but it only shows up for these three: a package.json edited alone
@@ -682,10 +710,9 @@ export class EditorComponent implements OnInit {
    * used to be enough. That is honest — something is unsaved — and it is the
    * price of the sample surviving a change of function.
    */
-  protected readonly nameScriptOrSampleDirty = computed(() => {
-    const fn = this.store.selectedFunction();
-    return this.nameDirty() || (!!fn && this.localScript() !== fn.script) || this.sampleDirty();
-  });
+  protected readonly nameScriptOrSampleDirty = computed(
+    () => this.nameDirty() || this.scriptDirty() || this.sampleDirty(),
+  );
 
   /** Environment lives in its own tab, with its own Save: it is not part of this. */
   protected readonly isDirty = computed(
@@ -758,6 +785,7 @@ export class EditorComponent implements OnInit {
     this.bufferBase = fn ? bufferFieldsOf(fn) : null;
     this.localName.set(fn?.name ?? '');
     this.localScript.set(fn?.script ?? '');
+    this.localScriptDisabled.set(fn?.scriptDisabled ?? false);
     this.localPackageJson.set(fn?.packageJson ?? '');
     // Straight off the record, like everything above it: the starting sample
     // was written there when the function was created, so there is nothing to
@@ -1012,6 +1040,7 @@ export class EditorComponent implements OnInit {
     );
     this.localName.set(merged.name);
     this.localScript.set(merged.script);
+    this.localScriptDisabled.set(merged.scriptDisabled);
     this.localPackageJson.set(merged.packageJson);
     this.localSampleBody.set(merged.sampleBody);
     // Rebuilt only when it moved: a fresh array would redraw the rows being typed in.
@@ -1027,6 +1056,7 @@ export class EditorComponent implements OnInit {
     return {
       name: this.localName(),
       script: this.localScript(),
+      scriptDisabled: this.localScriptDisabled(),
       packageJson: this.localPackageJson(),
       sampleBody: this.localSampleBody(),
       sampleHeaders: serializeHeaders(this.localSampleHeaders()),
@@ -1035,12 +1065,11 @@ export class EditorComponent implements OnInit {
 
   /** Whether a part the banner may name still holds unsaved input. */
   private partDirty(part: ConflictPart): boolean {
-    const fn = this.store.selectedFunction();
     switch (part) {
       case 'Name':
         return this.nameDirty();
       case 'Script':
-        return !!fn && this.localScript() !== fn.script;
+        return this.scriptDirty();
       case 'package.json':
         return this.packageJsonDirty();
       case 'Runner sample':

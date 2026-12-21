@@ -118,6 +118,8 @@ const echoPageScript = `const req = await Bun.stdin.text();
 console.log(JSON.stringify({headers: {"content-type": "application/json", "x-page": "yes"}, body: req}));`
 
 // pagesApp prepares an app with one function, "page", opened by an active route.
+// An empty script makes it a site: the script is disabled, which is the only way
+// to declare one.
 func pagesApp(t testing.TB, script string) (*tests.TestApp, string, *core.Record) {
 	t.Helper()
 	withEncryptionKey(t)
@@ -132,7 +134,12 @@ func pagesApp(t testing.TB, script string) (*tests.TestApp, string, *core.Record
 	bindTriggerHook(app)
 
 	dir := t.TempDir()
-	fn := saveTestFunction(t, app, dir, "page", script, "")
+	var fn *core.Record
+	if script == "" {
+		fn = saveTestSite(t, app, dir, "page")
+	} else {
+		fn = saveTestFunction(t, app, dir, "page", script, "")
+	}
 	createTestRouteTrigger(t, app, "public", fn.Id, true)
 	return app, dir, fn
 }

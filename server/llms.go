@@ -107,10 +107,10 @@ and survives a rename: use it once you have it.
     DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME  delete one
 
 GET /functions answers {"functions":[{"id","name","invoke"}],"count"}. A function
-without a script, such as a site served from its public/ folder, is listed too:
-invoking it answers 404 until it has one. A 401 means the key is missing or
-wrong, a 403 that it lacks canManage, has expired, or does not reach that
-function.
+whose script is disabled, such as a site served from its public/ folder, is
+listed too: invoking it answers 404 while its script is disabled. A 401 means
+the key is missing or wrong, a 403 that it lacks canManage, has expired, or does
+not reach that function.
 
 ## The body of POST and PUT
 
@@ -131,6 +131,11 @@ function.
 - "name" is read by POST only. On PUT the path designates the function, and a
   "name" in the body may only repeat it.
 - "script" is the source, "packageJson" a package.json as a string.
+- "scriptDisabled": true declares a site: the function runs no code and only
+  serves the files of its public/ folder, and "script" may be empty. Left out,
+  it is false — on PUT too — and an empty "script" is then a 400. A disabled
+  script stays stored as long as each PUT sends it back: sending false again
+  then runs it.
 - "sampleBody" and "sampleHeaders" are the sample call saved with the function:
   the request the editor replays when someone clicks Run. Write the call the
   function expects. Everyone who can read the function reads its sample, so put
@@ -144,9 +149,9 @@ function.
   cron or startup run as the envelope's "body", as a string.
 - The function and its triggers are written together, or not at all.
 
-POST, GET and PUT answer the function: "id", "name", "script", "packageJson",
-"sampleBody", "sampleHeaders", "triggers", plus "depsStatus" and "depsError" for
-the dependency install. A refusal is a 400 naming what is wrong:
+POST, GET and PUT answer the function: "id", "name", "script", "scriptDisabled",
+"packageJson", "sampleBody", "sampleHeaders", "triggers", plus "depsStatus" and
+"depsError" for the dependency install. A refusal is a 400 naming what is wrong:
 {"error": "...", "fields": {...}}. A rule that depends on the kind of a trigger
 answers with "error" alone: read the message.
 

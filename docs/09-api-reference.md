@@ -125,7 +125,7 @@ Returns the functions **within the scope of the presented key** — not necessar
 
 The same `allowedFunctions` scope that governs `/invoke/{idOrName}` governs this listing (see [06 - API Keys & Security](06-api-keys-and-security.md)). A key restricted to one function sees that one and nothing else; `count` reflects the filtered list, not the real total. A superuser session sees everything.
 
-A function **without a script** is listed too: it may be a [site](03-writing-functions.md#serving-a-site-from-public) served from its `public/` folder. Its `invoke` path answers `404` until you save a script. A script made only of spaces and blank lines counts as none.
+A function whose **script is disabled** (`scriptDisabled`) is listed too: it is a [site](03-writing-functions.md#serving-a-site-from-public) served from its `public/` folder. Its `invoke` path answers `404` while its script stays disabled.
 
 A key whose scope names only functions that no longer exist gets `{"functions": [], "count": 0}` — an empty list, not an error.
 
@@ -152,6 +152,7 @@ Four endpoints write functions over HTTP, with an API key rather than a superuse
 {
   "name": "echo",
   "script": "const req = JSON.parse(await Bun.stdin.text()); console.log(JSON.stringify({ok: true, body: req.body}));",
+  "scriptDisabled": false,
   "packageJson": "{\"dependencies\":{}}",
   "sampleBody": "{\"id\":\"evt_1\"}",
   "sampleHeaders": [
@@ -168,7 +169,8 @@ Four endpoints write functions over HTTP, with an API key rather than a superuse
 ```
 
 - `name` is read by `POST` only. On `PUT` the **path** identifies the function; a `name` in the body may repeat that identity — either the current name or the id, so a `GET` response can be edited and sent straight back — but a different one is a `400`. **This route never renames.** A silent rename would break every URL wired on the old name with nothing in the exchange saying so; rename from the editor instead.
-- `script`, `packageJson`, `sampleBody` and `sampleHeaders` are **replaced whole**. `PUT` replaces the function: a field the body does not carry becomes empty. Sending only `script` therefore clears `packageJson`, and with it the dependencies — and clears the sample call along the way. Send the full set every time.
+- `script`, `scriptDisabled`, `packageJson`, `sampleBody` and `sampleHeaders` are **replaced whole**. `PUT` replaces the function: a field the body does not carry becomes empty. Sending only `script` therefore clears `packageJson`, and with it the dependencies — and clears the sample call along the way. Send the full set every time.
+- `scriptDisabled: true` declares a **site**: the function runs no code and only serves the files of its `public/` folder, so `script` may be empty. The script is kept as long as each `PUT` sends it back — a body carrying only `"scriptDisabled": true` empties it, like any field it leaves out — and sending `false` again then runs it as it was. **Omitted, it is `false`** — on `PUT` too, so a `PUT` that leaves it out of a site enables the script again. While it is `false`, an empty `script` — or one made only of spaces and blank lines — is a `400`.
 - `sampleBody` and `sampleHeaders` are the **sample call** saved with the function: the request the Editor's Runner replays, and what someone opening the function sees without having to compose a call of their own. The body is sent as written — JSON, XML, a form, a signed payload — and the headers are a list of `{ "name", "value" }` whose **order is kept**. Write the call the function expects and it is documentation that runs. It is not a vault: everyone who can read the function reads its sample, so put the *shape* of a signed request there and never a live secret — those belong in `plainEnv`. Four header names are dropped from the envelope on the way in (see [The Rules for Headers and Query](03-writing-functions.md#the-rules-for-headers-and-query)); a sample may carry one and it is stored as sent, but it will not reach the function.
 - `triggers`, when present, is the complete set of triggers, not a patch. `active` defaults to `true` when omitted, `maxQueue` to `0` (no limit).
 - `kind` says what a trigger is: `"cron"` for a schedule, `"startup"` to fire once when the server comes up, `"route"` to **publish** the function, and the files of its `public/` folder, at [`/f/{idOrName}`](#14-public-route) — anyone can then call it without a key. **Omitted, it reads as `"cron"`** — a body written before the other kinds existed still describes what it described. The rules are exclusive: a `cron` trigger must carry a `schedule` that parses, a `startup` or `route` trigger must carry **no** `schedule` at all, a function carries **one `route` at most** — active or not —, and any violation is a `400`. On a `route`, `payload`, `maxQueue`, `startupDelayMinutes` and `timezone` are stored and ignored.
@@ -208,6 +210,7 @@ Reading secrets back is *not* part of this contract: `GET` never returns them. O
   "id": "k9m2xq7p4wz1n3v",
   "name": "echo",
   "script": "...",
+  "scriptDisabled": false,
   "packageJson": "...",
   "sampleBody": "{\"id\":\"evt_1\"}",
   "sampleHeaders": [{ "name": "Stripe-Signature", "value": "t=1,v1=abc" }],
@@ -230,7 +233,7 @@ Reading secrets back is *not* part of this contract: `GET` never returns them. O
 
 ### What each code means
 
-- `400`: the body is not valid JSON, the name is not a usable identifier, `plainEnv` is not an object of strings, a `name` in a `PUT` body designates another function, or a trigger breaks the rules of its kind. It is also the answer when a record is refused by field validation, and the body then names the field:
+- `400`: the body is not valid JSON, the name is not a usable identifier, the script is empty while `scriptDisabled` is `false`, `plainEnv` is not an object of strings, a `name` in a `PUT` body designates another function, or a trigger breaks the rules of its kind. It is also the answer when a record is refused by field validation, and the body then names the field:
     ```json
     { "error": "The function was refused", "fields": { "script": "Must be no more than 1048576 character(s)." } }
     ```
@@ -247,6 +250,11 @@ Reading secrets back is *not* part of this contract: `GET` never returns them. O
     { "error": "Trigger \"nightly\" was refused: Unknown timezone \"Europe/Nulle-Part\". Expected an IANA zone name such as \"Europe/Paris\", or nothing at all for UTC." }
     ```
     A client reading `fields.schedule` to detect a blank schedule has to read the message instead.
+
+    An empty script on a function whose script is enabled answers the same way, with a message pointing at the switch:
+    ```json
+    { "error": "The script is empty. Write one, or disable it (scriptDisabled) to serve only the files of the public/ folder." }
+    ```
     `script` and `packageJson` are capped at **1,048,576 characters each** — the editor uses the same ceiling. It is counted in characters, not bytes, so a non-ASCII file gets more than a megabyte of room.
 
     `sampleBody` and `sampleHeaders` have a far smaller ceiling of their own, **16,384 characters each**, and the Editor obeys it too. `sampleHeaders` is measured on its stored form, the serialised list, not on any single value. The refusal names the field: `The sampleBody of a function is limited to 16384 characters.` A sample is an example of a call, not an archive of one.
@@ -380,7 +388,7 @@ The endpoint is **stateless**: every request carries its own authorization, and 
 
     Two file tools differ from their routes in what an agent can carry. `read_function_file` returns text up to `FAASBOX_MAX_FILE_VIEW`; a binary file is refused, and the refusal tells the agent where to go instead — a function that opens the file and returns JSON, or the download endpoint with an API key. `write_function_file` carries the content inside the JSON message, so a binary file travels as base64 and the 32 MB cap on an MCP request stops it around 24 MB; a larger file goes through the upload endpoint.
 
-    `update_function` is the one that is not a plain relay. `PUT` replaces the function whole, so the tool **reads it first and merges** what the caller sent onto what is stored: a call carrying only `script` keeps the `packageJson`, the sample call, the triggers and the secrets. The explicit empty values still mean what they mean everywhere else — `plainEnv` as `{}` deletes every secret, `triggers` as `[]` deletes every trigger, `packageJson` as `""` clears the dependencies, and `sampleHeaders` as `[]` clears the sample headers.
+    `update_function` is the one that is not a plain relay. `PUT` replaces the function whole, so the tool **reads it first and merges** what the caller sent onto what is stored: a call carrying only `script` keeps `scriptDisabled`, the `packageJson`, the sample call, the triggers and the secrets. The explicit empty values still mean what they mean everywhere else — `plainEnv` as `{}` deletes every secret, `triggers` as `[]` deletes every trigger, `packageJson` as `""` clears the dependencies, and `sampleHeaders` as `[]` clears the sample headers.
 
 - **Instructions**: the session receives the contract for writing a FaaSBox function at initialization — the input envelope and the `stdout` contract, the naming rule, the size caps, the background install, the three kinds of trigger, and what a write replaces. They close on where this instance serves its [public pages](#14-public-route) — the address a published function answers at — or on the fact that it serves none. Nothing has to be pasted into the agent.
 - **Invoking**: a function an agent runs through `invoke_function` receives `{"trigger": "mcp", "body": …}` on `stdin`. There is no HTTP request behind the call, so the envelope carries no method, path or headers, and the run is recorded in the [logs](07-execution-logs.md) with `trigger` set to `mcp`.
@@ -812,7 +820,7 @@ curl -i -u alice:s3cret https://pages.example.com/f/dashboard
 | `GET`, `HEAD` `/f/{idOrName}/blog`, when `public/blog` is a folder | `301` to `blog/` |
 | any other method below `/f/{idOrName}/` | `404` |
 
-- **A function without a script** answers `404` wherever the table says *the function*.
+- **A function whose script is disabled** answers `404` wherever the table says *the function*.
 - **Nothing runs below `/f/{idOrName}/`.** A path that names no file is a `404` from the server. No execution slot is taken, nothing is written to the [execution logs](07-execution-logs.md), and a file is served while every slot is busy.
 - **The two redirects are relative** and keep the query string.
 - **Not served**, all `404`: anything outside `public/`, a name starting with a dot — except `.well-known` at the top of `public/` —, a symbolic link that leaves `public/`, anything that is not a regular file, the content of a folder without an `index.html`. When `public` itself is a symbolic link, nothing is.

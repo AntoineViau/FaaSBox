@@ -203,9 +203,9 @@ func TestMCPListFunctions(t *testing.T) {
 		}
 	})
 
-	// An agent has to find back the site it created, which carries no script.
-	t.Run("lists a function without a script", func(t *testing.T) {
-		site := saveTestFunction(t, app, functionsDir, "site", "", "")
+	// An agent has to find back the site it created, whose script is disabled.
+	t.Run("lists a function whose script is disabled", func(t *testing.T) {
+		site := saveTestSite(t, app, functionsDir, "site")
 		session := mcpSession(t, app, functionsDir, []string{site.Id})
 
 		var out struct {
@@ -988,6 +988,59 @@ console.log(JSON.stringify({echo: payload}));`,
 		"someotherfunction": "",
 	})
 	return app, functionsDir, functions["echo"]
+}
+
+// TestMCPScriptDisabled covers the switch on the agent surface: an agent declares
+// a site with it, and an update that does not name it leaves it as it stands.
+func TestMCPScriptDisabled(t *testing.T) {
+	t.Run("create_function declares a site without a script", func(t *testing.T) {
+		app, functionsDir, _ := manageApp(t)
+		session := mcpSession(t, app, functionsDir, unrestricted)
+
+		var created functionContract
+		callToolOK(t, session, "create_function", map[string]any{
+			"name":           "site",
+			"scriptDisabled": true,
+		}, &created)
+		if !created.ScriptDisabled || created.Script != "" {
+			t.Errorf("created = %+v, want a disabled empty script", created)
+		}
+	})
+
+	t.Run("create_function refuses an empty enabled script, naming the switch", func(t *testing.T) {
+		app, functionsDir, _ := manageApp(t)
+		session := mcpSession(t, app, functionsDir, unrestricted)
+
+		text := callToolErr(t, session, "create_function", map[string]any{"name": "site"})
+		if !strings.Contains(text, "scriptDisabled") {
+			t.Errorf("refusal = %q, it does not name scriptDisabled", text)
+		}
+	})
+
+	t.Run("update_function without the switch leaves it as it stands", func(t *testing.T) {
+		app, functionsDir, _ := manageApp(t)
+		session := mcpSession(t, app, functionsDir, unrestricted)
+		saveTestSite(t, app, functionsDir, "site")
+
+		var contract functionContract
+		callToolOK(t, session, "update_function", map[string]any{
+			"idOrName":   "site",
+			"sampleBody": `{"n":1}`,
+		}, &contract)
+		if !contract.ScriptDisabled {
+			t.Error("an update that did not name scriptDisabled enabled the script")
+		}
+
+		// Named, it moves: the stored script comes back with it.
+		callToolOK(t, session, "update_function", map[string]any{
+			"idOrName":       "site",
+			"script":         "console.log('{}')",
+			"scriptDisabled": false,
+		}, &contract)
+		if contract.ScriptDisabled || contract.Script != "console.log('{}')" {
+			t.Errorf("contract = %+v, want the script enabled", contract)
+		}
+	})
 }
 
 // TestMCPFunctionSample covers the sample call on the agent surface: an agent

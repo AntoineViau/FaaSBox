@@ -164,10 +164,10 @@ Fourteen tools, one per verb the API already publishes — seven on functions, f
 
 | Tool | What it does |
 |---|---|
-| `list_functions` | Lists the functions the key may reach, with their id and invocation path — those without a script, such as a site, included. |
+| `list_functions` | Lists the functions the key may reach, with their id and invocation path — those whose script is disabled, such as a site, included. |
 | `get_function` | Reads one: script, `package.json`, sample call, triggers, install state. |
-| `create_function` | Creates one, with its sample call, its triggers and its secrets. |
-| `update_function` | Updates one in place, merging onto what is stored. |
+| `create_function` | Creates one, with its sample call, its triggers and its secrets. A site is created with `scriptDisabled` set to `true` and no script; otherwise an empty script is refused. |
+| `update_function` | Updates one in place, merging onto what is stored. `scriptDisabled` is kept unless sent. |
 | `delete_function` | Deletes one, its triggers and its history. |
 | `invoke_function` | Runs one now and returns the result, `stderr` and the duration. |
 | `get_function_logs` | Reads the last runs — the only way to see what a cron or startup trigger did. |

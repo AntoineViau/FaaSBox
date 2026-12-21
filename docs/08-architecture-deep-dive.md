@@ -96,7 +96,7 @@ The editor is a standalone Angular Single Page Application (SPA).
 
 ## Database-to-Disk Synchronization
 
-The **database is the source of truth** for function code. The `faasbox_functions` collection stores each function's `script` (the `index.ts` content) and `packageJson`, encrypted. The file system is a derived copy, rebuilt automatically — and written in the clear, since that is what Bun compiles. An empty field removes its file rather than writing an empty one, and a script made only of spaces and blank lines counts as empty.
+The **database is the source of truth** for function code. The `faasbox_functions` collection stores each function's `script` (the `index.ts` content) and `packageJson`, encrypted. The file system is a derived copy, rebuilt automatically — and written in the clear, since that is what Bun compiles. An empty `packageJson` removes its file rather than writing an empty one, and `index.ts` is written only while the script is enabled: a function whose `scriptDisabled` is set — a site — has none on disk, though its script stays in the database. An enabled script that is empty, or made only of spaces and blank lines, is refused when it is saved.
 
 ### Startup Sync
 

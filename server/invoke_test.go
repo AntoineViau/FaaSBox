@@ -514,9 +514,9 @@ func TestListFunctionsHandler(t *testing.T) {
 		scenario.Test(t)
 	})
 
-	// The inventory is the database: a function without a script is a site, and
-	// has to be found here like any other.
-	t.Run("lists a function without a script", func(t *testing.T) {
+	// The inventory is the database: a function whose script is disabled is a
+	// site, and has to be found here like any other.
+	t.Run("lists a function whose script is disabled", func(t *testing.T) {
 		app, err := tests.NewTestApp()
 		if err != nil {
 			t.Fatal(err)
@@ -528,14 +528,14 @@ func TestListFunctionsHandler(t *testing.T) {
 		functionsDir, _ := setupTestFunctions(t, app, map[string]string{
 			"valid-func": "",
 		})
-		site := saveTestFunction(t, app, functionsDir, "site", "", "")
+		site := saveTestSite(t, app, functionsDir, "site")
 		// A stray directory answering to no record is not a function.
 		if err := os.MkdirAll(functionsDir+"/orphan-dir-001", 0o755); err != nil {
 			t.Fatal(err)
 		}
 
 		scenario := tests.ApiScenario{
-			Name:   "lists a record without an index.ts",
+			Name:   "lists a site, which has no index.ts",
 			Method: http.MethodGet,
 			URL:    "/functions",
 			Headers: map[string]string{

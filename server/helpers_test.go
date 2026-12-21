@@ -199,7 +199,8 @@ const testFunctionId = "echofunction001"
 
 // saveTestFunction stores a faasbox_functions record and mirrors it to disk,
 // reproducing what the create/update hooks do before the dependency install is
-// scheduled. An empty pkg means the function declares no dependencies.
+// scheduled. An empty pkg means the function declares no dependencies. The
+// script is enabled: a site goes through saveTestSite.
 func saveTestFunction(t testing.TB, app core.App, functionsDir, name, script, pkg string) *core.Record {
 	t.Helper()
 	return saveTestFunctionAs(t, app, functionsDir, "", name, script, pkg)
@@ -209,6 +210,21 @@ func saveTestFunction(t testing.TB, app core.App, functionsDir, name, script, pk
 // empty id lets PocketBase generate one, which is what every test wants except
 // those whose fixture has to name the id in advance.
 func saveTestFunctionAs(t testing.TB, app core.App, functionsDir, id, name, script, pkg string) *core.Record {
+	t.Helper()
+	return storeTestFunction(t, app, functionsDir, id, name, script, pkg, false)
+}
+
+// saveTestSite stores a function whose script is disabled and empty, which is
+// how a site serving only its public/ folder is declared.
+func saveTestSite(t testing.TB, app core.App, functionsDir, name string) *core.Record {
+	t.Helper()
+	return storeTestFunction(t, app, functionsDir, "", name, "", "", true)
+}
+
+// storeTestFunction is what the two helpers above share. The switch is written
+// with the script, in one save: written apart, the first save would carry an
+// empty enabled script, which an app binding validateFunctionScriptHook refuses.
+func storeTestFunction(t testing.TB, app core.App, functionsDir, id, name, script, pkg string, scriptDisabled bool) *core.Record {
 	t.Helper()
 	setupBlindIndexes(app)
 	if err := ensureFunctionsCollection(app); err != nil {
@@ -230,6 +246,7 @@ func saveTestFunctionAs(t testing.TB, app core.App, functionsDir, id, name, scri
 		record.Set("name", name)
 	}
 	record.Set("script", script)
+	record.Set("scriptDisabled", scriptDisabled)
 	record.Set("packageJson", pkg)
 	if err := app.Save(record); err != nil {
 		t.Fatalf("failed to save function %q: %v", name, err)

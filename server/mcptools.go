@@ -77,13 +77,14 @@ type mcpFunctionArgs struct {
 
 // mcpCreateArgs is the body create_function builds.
 type mcpCreateArgs struct {
-	Name          string            `json:"name" jsonschema:"letters, digits and hyphens, starting and ending with a letter or digit, 64 characters at most"`
-	Script        string            `json:"script" jsonschema:"the whole index.ts: read the envelope with Bun.stdin.text(), parse its body field yourself, write the JSON result with console.log"`
-	PackageJson   string            `json:"packageJson,omitempty" jsonschema:"the whole package.json, as text; leave it out for a function with no npm dependency"`
-	SampleBody    string            `json:"sampleBody,omitempty" jsonschema:"the body of the sample call saved with the function, sent as written; leave it out for a function that needs no example call"`
-	SampleHeaders []sampleHeader    `json:"sampleHeaders,omitempty" jsonschema:"the headers of that sample call, in the order they should be read; leave it out for a call that needs none"`
-	PlainEnv      map[string]string `json:"plainEnv,omitempty" jsonschema:"secrets injected in the environment of the subprocess; leave it out for a function that needs none"`
-	Triggers      []mcpTrigger      `json:"triggers,omitempty" jsonschema:"the triggers of the function, scheduled, on startup or as a public route; leave it out for a function invoked over HTTP only"`
+	Name           string            `json:"name" jsonschema:"letters, digits and hyphens, starting and ending with a letter or digit, 64 characters at most"`
+	Script         string            `json:"script,omitempty" jsonschema:"the whole index.ts: read the envelope with Bun.stdin.text(), parse its body field yourself, write the JSON result with console.log; required unless scriptDisabled is true"`
+	ScriptDisabled bool              `json:"scriptDisabled,omitempty" jsonschema:"true for a site that runs no code and only serves the files of its public/ folder; the script may then be left out. Defaults to false, and an empty script is then refused"`
+	PackageJson    string            `json:"packageJson,omitempty" jsonschema:"the whole package.json, as text; leave it out for a function with no npm dependency"`
+	SampleBody     string            `json:"sampleBody,omitempty" jsonschema:"the body of the sample call saved with the function, sent as written; leave it out for a function that needs no example call"`
+	SampleHeaders  []sampleHeader    `json:"sampleHeaders,omitempty" jsonschema:"the headers of that sample call, in the order they should be read; leave it out for a call that needs none"`
+	PlainEnv       map[string]string `json:"plainEnv,omitempty" jsonschema:"secrets injected in the environment of the subprocess; leave it out for a function that needs none"`
+	Triggers       []mcpTrigger      `json:"triggers,omitempty" jsonschema:"the triggers of the function, scheduled, on startup or as a public route; leave it out for a function invoked over HTTP only"`
 }
 
 // mcpUpdateArgs is what update_function merges onto the stored function.
@@ -94,13 +95,14 @@ type mcpCreateArgs struct {
 // no pointer to say it — nil is absent, and an empty list is the explicit
 // erasure.
 type mcpUpdateArgs struct {
-	IdOrName      string            `json:"idOrName" jsonschema:"the id or the name of the function to update"`
-	Script        *string           `json:"script,omitempty" jsonschema:"the whole new index.ts; leave it out to keep the stored one"`
-	PackageJson   *string           `json:"packageJson,omitempty" jsonschema:"the whole new package.json; leave it out to keep the stored one, send an empty string to drop the dependencies"`
-	SampleBody    *string           `json:"sampleBody,omitempty" jsonschema:"the new body of the sample call; leave it out to keep the stored one, send an empty string to clear it"`
-	SampleHeaders []sampleHeader    `json:"sampleHeaders,omitempty" jsonschema:"replaces the headers of the sample call; leave it out to keep them, send an empty list to clear them"`
-	PlainEnv      map[string]string `json:"plainEnv,omitempty" jsonschema:"replaces every secret of the function; leave it out to keep them, send an empty object to delete them all"`
-	Triggers      []mcpTrigger      `json:"triggers,omitempty" jsonschema:"replaces every trigger of the function; leave it out to keep them, send an empty list to delete them all"`
+	IdOrName       string            `json:"idOrName" jsonschema:"the id or the name of the function to update"`
+	Script         *string           `json:"script,omitempty" jsonschema:"the whole new index.ts; leave it out to keep the stored one"`
+	ScriptDisabled *bool             `json:"scriptDisabled,omitempty" jsonschema:"true to stop running the script and serve only the files of the public/ folder, false to run the stored script again; leave it out to keep the current setting"`
+	PackageJson    *string           `json:"packageJson,omitempty" jsonschema:"the whole new package.json; leave it out to keep the stored one, send an empty string to drop the dependencies"`
+	SampleBody     *string           `json:"sampleBody,omitempty" jsonschema:"the new body of the sample call; leave it out to keep the stored one, send an empty string to clear it"`
+	SampleHeaders  []sampleHeader    `json:"sampleHeaders,omitempty" jsonschema:"replaces the headers of the sample call; leave it out to keep them, send an empty list to clear them"`
+	PlainEnv       map[string]string `json:"plainEnv,omitempty" jsonschema:"replaces every secret of the function; leave it out to keep them, send an empty object to delete them all"`
+	Triggers       []mcpTrigger      `json:"triggers,omitempty" jsonschema:"replaces every trigger of the function; leave it out to keep them, send an empty list to delete them all"`
 }
 
 // mcpInvokeArgs is what invoke_function runs.
@@ -142,7 +144,7 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_functions",
 		Title:       "List functions",
-		Description: "List the functions this API key may reach, with their id, their name and their invocation path. A function without a script, such as a site served from its public/ folder, is listed too: invoking it answers not found until it has one. A key with a restricted scope sees only what its scope names.",
+		Description: "List the functions this API key may reach, with their id, their name and their invocation path. A function whose script is disabled (scriptDisabled), such as a site served from its public/ folder, is listed too: invoking it answers not found while its script is disabled. A key with a restricted scope sees only what its scope names.",
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		functions, err := listFunctions(app, allowed)
@@ -172,6 +174,7 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 			"The sample call is the request the editor's Runner replays: write the call the function expects — the body it parses, the headers it reads — and whoever opens it can run it without composing one. " +
 			"It is documentation, not a vault: everyone who can read the function reads its sample, so put the shape of a signed request there and never a live secret. Real values belong in plainEnv. " +
 			"The dependencies declared in packageJson install in the background: the depsStatus returned is not the end of the install. " +
+			"A site that runs no code is declared with scriptDisabled set to true, and needs no script: it serves the files of its public/ folder. Without it, an empty script is refused. " +
 			"Fails with a conflict if another function already carries the name, and a key whose scope names precise functions cannot create at all.",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpCreateArgs) (*mcp.CallToolResult, any, error) {
 		// A payload that will not serialise is the caller's own data, not a
@@ -182,13 +185,14 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 			return nil, nil, err
 		}
 		contract, err := createFunction(app, allowed, manageRequest{
-			Name:          in.Name,
-			Script:        in.Script,
-			PackageJson:   in.PackageJson,
-			SampleBody:    in.SampleBody,
-			SampleHeaders: in.SampleHeaders,
-			PlainEnv:      mcpPlainEnv(in.PlainEnv),
-			Triggers:      triggers,
+			Name:           in.Name,
+			Script:         in.Script,
+			ScriptDisabled: in.ScriptDisabled,
+			PackageJson:    in.PackageJson,
+			SampleBody:     in.SampleBody,
+			SampleHeaders:  in.SampleHeaders,
+			PlainEnv:       mcpPlainEnv(in.PlainEnv),
+			Triggers:       triggers,
 		})
 		if err != nil {
 			return nil, nil, mcpFailure(app, err, "Failed to save the function")
@@ -202,6 +206,7 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 		Description: "Update a function in place. The tool reads it first and merges what you send onto what is stored, so anything you leave out is preserved: sending only a script keeps the package.json, the sample call, the triggers and the secrets. " +
 			"Sending plainEnv as an empty object deletes every secret of the function, and sending triggers as an empty list deletes every trigger — both are what an explicit empty value means here. " +
 			"The sample call — sampleBody and sampleHeaders — is the request the editor's Runner replays; keep it in step with a script whose expected call you changed. It is readable by everyone who can read the function, so it carries the shape of a request, never a live secret. " +
+			"scriptDisabled set to true turns the function into a site serving only its public/ folder and keeps the script stored; set back to false, that script runs again. An empty script is refused while the script is enabled. " +
 			"This never renames: the function keeps the name it has.",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpUpdateArgs) (*mcp.CallToolResult, any, error) {
@@ -213,15 +218,19 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 		}
 
 		req := manageRequest{
-			Script:        current.Script,
-			PackageJson:   current.PackageJson,
-			SampleBody:    current.SampleBody,
-			SampleHeaders: current.SampleHeaders,
+			Script:         current.Script,
+			ScriptDisabled: current.ScriptDisabled,
+			PackageJson:    current.PackageJson,
+			SampleBody:     current.SampleBody,
+			SampleHeaders:  current.SampleHeaders,
 			// Absent stays absent, which is what preserves the secrets.
 			PlainEnv: mcpPlainEnv(in.PlainEnv),
 		}
 		if in.Script != nil {
 			req.Script = *in.Script
+		}
+		if in.ScriptDisabled != nil {
+			req.ScriptDisabled = *in.ScriptDisabled
 		}
 		if in.PackageJson != nil {
 			req.PackageJson = *in.PackageJson

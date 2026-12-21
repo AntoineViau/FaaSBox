@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,8 +14,8 @@ import (
 	"github.com/pocketbase/pocketbase/tests"
 )
 
-// manageApp prepares an app with the four collections, the env hook main.go
-// binds, and one function named "echo" carrying a lockfile and two secrets.
+// manageApp prepares an app with the four collections, the hooks main.go binds
+// on them, and one function named "echo" carrying a lockfile and two secrets.
 //
 // The lockfile and the secrets are there for the same reason: they are what the
 // contract must never publish, and what a replacement must never lose by
@@ -32,6 +34,7 @@ func manageApp(t testing.TB) (*tests.TestApp, string, *core.Record) {
 	bindEnvHook(app)
 	bindFunctionNameHook(app)
 	bindFunctionSizeHook(app)
+	bindFunctionScriptHook(app)
 	bindTriggerHook(app)
 
 	functionsDir, functions := setupTestFunctions(t, app, map[string]string{"echo": ""})
@@ -1214,6 +1217,103 @@ func TestEnsureAPIKeysCollection_CanManageField(t *testing.T) {
 	}
 }
 
+// TestManageScriptDisabled covers the switch on the management contract: a site
+// is declared by it, and an empty enabled script is refused on every write.
+func TestManageScriptDisabled(t *testing.T) {
+	t.Run("a function created without the switch runs its script", func(t *testing.T) {
+		app, dir, _ := manageApp(t)
+		s := manageScenario(app, dir, tests.ApiScenario{
+			Name:            "create without scriptDisabled",
+			Method:          http.MethodPost,
+			URL:             "/api/faasbox/functions",
+			Body:            strings.NewReader(`{"name":"greet","script":"console.log('{}')"}`),
+			Headers:         manageKeyHeader(t, app, "manager", nil),
+			ExpectedStatus:  201,
+			ExpectedContent: []string{`"scriptDisabled":false`},
+			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				// What the save hook does on a running server.
+				record := functionByName(t, app, "greet")
+				if err := syncRecordToDisk(app, record, dir); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(dir, record.Id, "index.ts")); err != nil {
+					t.Errorf("index.ts not written for an enabled script: %v", err)
+				}
+			},
+		})
+		s.Test(t)
+	})
+
+	for label, script := range map[string]string{"empty": "", "blank": "\\n  \\t\\n"} {
+		t.Run("an "+label+" enabled script is refused, naming the switch", func(t *testing.T) {
+			app, dir, _ := manageApp(t)
+			s := manageScenario(app, dir, tests.ApiScenario{
+				Name:            "create with an " + label + " script",
+				Method:          http.MethodPost,
+				URL:             "/api/faasbox/functions",
+				Body:            strings.NewReader(`{"name":"site","script":"` + script + `"}`),
+				Headers:         manageKeyHeader(t, app, "manager", nil),
+				ExpectedStatus:  400,
+				ExpectedContent: []string{`The script is empty`, `scriptDisabled`},
+				AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+					if _, err := app.FindFirstRecordByData(faasboxFunctionsCollection, "nameHash", blindIndex("site")); err == nil {
+						t.Error("the function was written despite the refusal")
+					}
+				},
+			})
+			s.Test(t)
+		})
+	}
+
+	t.Run("a site needs no script, and reads back as one", func(t *testing.T) {
+		app, dir, _ := manageApp(t)
+		key := manageKeyHeader(t, app, "manager", nil)
+		create := manageScenario(app, dir, tests.ApiScenario{
+			Name:            "create a site",
+			Method:          http.MethodPost,
+			URL:             "/api/faasbox/functions",
+			Body:            strings.NewReader(`{"name":"site","script":"","scriptDisabled":true}`),
+			Headers:         key,
+			ExpectedStatus:  201,
+			ExpectedContent: []string{`"scriptDisabled":true`},
+		})
+		create.Test(t)
+
+		read := manageScenario(app, dir, tests.ApiScenario{
+			Name:            "read the site",
+			Method:          http.MethodGet,
+			URL:             "/api/faasbox/functions/site",
+			Headers:         key,
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"scriptDisabled":true`},
+		})
+		read.Test(t)
+	})
+
+	// A replacement is whole: the switch left out is the switch off, and the
+	// empty script of the site is then refused rather than written as a broken
+	// function.
+	t.Run("a PUT that leaves out the switch enables the script", func(t *testing.T) {
+		app, dir, _ := manageApp(t)
+		saveTestSite(t, app, dir, "site")
+		s := manageScenario(app, dir, tests.ApiScenario{
+			Name:            "replace a site without the switch",
+			Method:          http.MethodPut,
+			URL:             "/api/faasbox/functions/site",
+			Body:            strings.NewReader(`{"script":""}`),
+			Headers:         manageKeyHeader(t, app, "manager", nil),
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`scriptDisabled`},
+			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				if !functionByName(t, app, "site").GetBool("scriptDisabled") {
+					t.Error("the refused replacement enabled the script anyway")
+				}
+			},
+		})
+		s.Test(t)
+	})
+}
+
 // TestManageContractShape pins the exact set of keys the contract publishes.
 // A field added to the record must not appear here by accident: the whole point
 // of the contract is that the schema can move without breaking a caller.
@@ -1231,7 +1331,7 @@ func TestManageContractShape(t *testing.T) {
 			if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 				t.Fatalf("failed to decode the response: %v", err)
 			}
-			want := []string{"id", "name", "script", "packageJson", "sampleBody", "sampleHeaders", "depsStatus", "depsError", "triggers"}
+			want := []string{"id", "name", "script", "scriptDisabled", "packageJson", "sampleBody", "sampleHeaders", "depsStatus", "depsError", "triggers"}
 			if len(body) != len(want) {
 				t.Errorf("the contract carries %d keys (%v), want %d", len(body), body, len(want))
 			}

@@ -8,6 +8,11 @@ export interface FaasboxFunction {
   id: string;
   name: string;
   script: string;
+  /**
+   * The function runs no code and only serves its public/ folder. The script
+   * stays stored, and runs again once this is turned back off.
+   */
+  scriptDisabled: boolean;
   packageJson: string;
   /**
    * The call the editor's Runner replays for this function: the body as typed,

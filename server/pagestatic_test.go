@@ -314,9 +314,11 @@ func TestSite_FolderWithoutSlashRedirects(t *testing.T) {
 	s.wantNoRun(t)
 }
 
-// --- A function without a script ---
+// --- A function whose script is disabled ---
 
-func TestSite_WithoutAScript(t *testing.T) {
+// TestSite_ScriptDisabled covers a site: the script is disabled, so the route
+// serves public/ and has nothing to run for what public/ does not answer.
+func TestSite_ScriptDisabled(t *testing.T) {
 	s := newTestSite(t, "", map[string]string{"public/index.html": siteIndex, "public/site.css": "x"})
 
 	wantStatus(t, "its site", s.ask(http.MethodGet, "/f/page/"), 200)
@@ -339,8 +341,8 @@ func TestSite_WithoutAScript(t *testing.T) {
 	wantStatus(t, "no index: nothing to redirect to", s.ask(http.MethodGet, "/f/page"), 404)
 	wantStatus(t, "no index: nothing at the root", s.ask(http.MethodGet, "/f/page/"), 404)
 
-	// A script appears and nothing else: the function answers, at once.
-	s.write(t, "index.ts", ranPageScript)
+	// The script is enabled again, with code in it: the function answers, at once.
+	saveTestFunction(t, s.app, s.root, "page", ranPageScript, "")
 	res := s.ask(http.MethodGet, "/f/page")
 	wantStatus(t, "with a script", res, 200)
 	if !strings.Contains(res.Body.String(), "page-ran") {
@@ -348,13 +350,14 @@ func TestSite_WithoutAScript(t *testing.T) {
 	}
 }
 
-// TestSite_BlankScript covers a script made of blanks: it counts as none, so
-// the route has nothing to run and says so, rather than answering the 502 of a
-// function that printed nothing.
-func TestSite_BlankScript(t *testing.T) {
-	s := newTestSite(t, "\n  \n", nil)
+// TestSite_DisabledScriptRunsNothing covers the switch on a function that still
+// stores code: the record keeps it, and the route runs none of it.
+func TestSite_DisabledScriptRunsNothing(t *testing.T) {
+	s := newTestSite(t, ranPageScript, nil)
+	storeTestFunction(t, s.app, s.root, "", "page", ranPageScript, "", true)
+
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		wantStatus(t, method+" with nothing to run", s.ask(method, "/f/page"), 404)
+		wantStatus(t, method+" with the script disabled", s.ask(method, "/f/page"), 404)
 	}
 	s.wantNoRun(t)
 }

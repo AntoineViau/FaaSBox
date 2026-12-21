@@ -174,9 +174,9 @@ func TestDeleteFunctionOperation(t *testing.T) {
 func TestListFunctionsOperation(t *testing.T) {
 	app, dir, fn := manageApp(t)
 	other := saveTestFunction(t, app, dir, "other-func", defaultTestScript, "")
-	site := saveTestFunction(t, app, dir, "site", "", "")
+	site := saveTestSite(t, app, dir, "site")
 
-	t.Run("lists every function, with a script or not", func(t *testing.T) {
+	t.Run("lists every function, its script enabled or not", func(t *testing.T) {
 		functions, err := listFunctions(app, unrestricted)
 		if err != nil {
 			t.Fatalf("listFunctions() failed: %v", err)

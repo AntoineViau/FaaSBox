@@ -349,6 +349,10 @@ func main() {
 	app.OnRecordCreate(faasboxFunctionsCollection).BindFunc(validateFunctionSizeHook)
 	app.OnRecordUpdate(faasboxFunctionsCollection).BindFunc(validateFunctionSizeHook)
 
+	// An enabled script that is empty: a site disables its script instead.
+	app.OnRecordCreate(faasboxFunctionsCollection).BindFunc(validateFunctionScriptHook)
+	app.OnRecordUpdate(faasboxFunctionsCollection).BindFunc(validateFunctionScriptHook)
+
 	// Encrypt plainEnv before saving faasbox_functions records
 	app.OnRecordCreate(faasboxFunctionsCollection).BindFunc(encryptPlainEnvHook)
 	app.OnRecordUpdate(faasboxFunctionsCollection).BindFunc(encryptPlainEnvHook)

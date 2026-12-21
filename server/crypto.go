@@ -157,7 +157,7 @@ func blindIndex(value string) string {
 // be taken for a ciphertext and stored **in the clear**, which is the one
 // property this scheme exists to establish. Worse on a source column: nothing
 // would open it on the way back, the accessor would yield the empty string, and
-// syncRecordToDisk would remove the file.
+// syncRecordToDisk would write an empty file in its place.
 //
 // So a value counts as sealed only if it actually opens. The cost is one AES
 // open per already-sealed field and per save, which is nothing at this scale,
@@ -181,8 +181,8 @@ func alreadySealed(value string) bool {
 // A value that is already sealed must not be sealed again, or a second save
 // would stack a layer. And **an empty value stays empty**: encrypting "" would
 // produce something non-empty, and three rules of the product read an empty
-// field as a fact — a cleared script removes its file, an absent value is not an
-// empty one, and an empty depsError means no error. Nothing is lost by it, the
+// field as a fact — an emptied package.json removes its file, an absent value is
+// not an empty one, and an empty depsError means no error. Nothing is lost by it, the
 // presence of a value being part of the metadata this scheme leaves in the clear
 // anyway.
 func encryptField(plaintext string) (string, error) {

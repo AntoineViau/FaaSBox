@@ -79,7 +79,7 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"X-API-Key", "canManage", "relative to the origin you fetched this file from",
 				// the seven routes on a function
 				"GET    /functions",
-				"invoking it answers 404 until it has one", // a site is listed too
+				"invoking it answers 404 while its script is disabled", // a site is listed too
 				"POST   /api/faasbox/functions",
 				"GET    /api/faasbox/functions/{idOrName}",
 				"PUT    /api/faasbox/functions/{idOrName}",
@@ -93,6 +93,8 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"DELETE /api/faasbox/functions/{idOrName}/files/content?path=FILE",
 				// the one folder it can write into, and where that ends up
 				"path=public/css/site.css", "/f/{idOrName}/css/site.css", "public/index.html answers at /f/{idOrName}/",
+				// a site is declared, never inferred from an empty script
+				`"scriptDisabled": true declares a site`, `an empty "script" is then a 400`,
 				"--data-binary", "&overwrite=1", "reserved name", "nothing backs them up",
 				// and the three on the accounts of its public page
 				"GET    /api/faasbox/functions/{idOrName}/page-accounts",

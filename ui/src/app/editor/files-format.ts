@@ -37,7 +37,7 @@ export function holdsIndexPage(path: string, entries: FunctionFileEntry[]): bool
  */
 export function managedFileHint(path: string): string {
   return path === 'index.ts'
-    ? "This is the function's script. To remove it, empty the Script tab and save."
+    ? "This is the function's script. To remove it, check Disable script in the Script tab and save."
     : '';
 }
 

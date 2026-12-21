@@ -104,6 +104,7 @@ func createFunction(app core.App, allowed []string, req manageRequest) (function
 	record := core.NewRecord(col)
 	record.Set("name", req.Name)
 	record.Set("script", req.Script)
+	record.Set("scriptDisabled", req.ScriptDisabled)
 	record.Set("packageJson", req.PackageJson)
 	record.Set("sampleBody", req.SampleBody)
 	record.Set("sampleHeaders", serializeSampleHeaders(req.SampleHeaders))
@@ -145,6 +146,7 @@ func replaceFunction(app core.App, allowed []string, idOrName string, req manage
 	}
 
 	record.Set("script", req.Script)
+	record.Set("scriptDisabled", req.ScriptDisabled)
 	record.Set("packageJson", req.PackageJson)
 	record.Set("sampleBody", req.SampleBody)
 	record.Set("sampleHeaders", serializeSampleHeaders(req.SampleHeaders))
@@ -176,10 +178,10 @@ func deleteFunction(app core.App, allowed []string, idOrName string) error {
 // Enforcing the scope here is what keeps a restricted caller from learning the
 // full inventory of the instance.
 //
-// The inventory is the database, and the disk has no say in it: a function
-// without a script is listed like any other. It is a site served from its
+// The inventory is the database, and the disk has no say in it: a function whose
+// script is disabled is listed like any other. It is a site served from its
 // public/ folder, and whoever manages the instance has to find it here. Invoking
-// it answers 404 until it has a script.
+// it answers 404 while its script is disabled.
 func listFunctions(app core.App, allowed []string) ([]functionSummary, error) {
 	records, err := app.FindAllRecords(faasboxFunctionsCollection)
 	if err != nil {
@@ -316,15 +318,16 @@ func functionContractOf(app core.App, record *core.Record) (functionContract, er
 	}
 
 	return functionContract{
-		Id:            record.Id,
-		Name:          functionName(app, record),
-		Script:        functionScript(app, record),
-		PackageJson:   functionPackageJson(app, record),
-		SampleBody:    functionSampleBody(app, record),
-		SampleHeaders: parseSampleHeaders(functionSampleHeaders(app, record)),
-		DepsStatus:    record.GetString("depsStatus"),
-		DepsError:     functionDepsError(app, record),
-		Triggers:      triggers,
+		Id:             record.Id,
+		Name:           functionName(app, record),
+		Script:         functionScript(app, record),
+		ScriptDisabled: record.GetBool("scriptDisabled"),
+		PackageJson:    functionPackageJson(app, record),
+		SampleBody:     functionSampleBody(app, record),
+		SampleHeaders:  parseSampleHeaders(functionSampleHeaders(app, record)),
+		DepsStatus:     record.GetString("depsStatus"),
+		DepsError:      functionDepsError(app, record),
+		Triggers:       triggers,
 	}, nil
 }
 

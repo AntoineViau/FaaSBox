@@ -55,7 +55,9 @@ Two parses, not one, and that is deliberate — see [The Input Envelope](#the-in
 
 You do not have to type that skeleton from memory either: in the **Script** tab, type `faasbox` and the completion popup offers it as `faasbox-handler`. The individual steps are there too — `faasbox-input` to read the envelope and its body, `faasbox-output` to return a JSON result, `faasbox-log` to write to stderr, and `faasbox-env` to read a secret.
 
-> **Clearing the script un-serves the function.** `index.ts` is written from what you save, so saving an empty **Script** tab removes the file; spaces and blank lines count as empty. `POST /invoke` answers `404` until you save a script over it again. The function stays listed, and its [site](#serving-a-site-from-public), if it has one, stays online. Nothing else is lost: the record, its secrets, its triggers, its folder and its installed dependencies all stay where they are.
+> **Disabling the script un-serves the function.** At the top of the **Script** tab, check **Disable script** and save: `index.ts` leaves the disk, the code editor turns read-only, and `POST /invoke` answers `404` until you uncheck the box and save again. The script itself is kept: unchecking the box runs it again as it was. The function stays listed, and its [site](#serving-a-site-from-public), if it has one, stays online. Nothing else is lost: the record, its secrets, its triggers, its folder and its installed dependencies all stay where they are.
+>
+> **An empty script is refused** while the box is unchecked: spaces and blank lines count as empty, and saving answers with an error that points at the box. A function that should run no code says so with the box, not with an empty tab.
 
 ## Input and Output
 
@@ -253,7 +255,7 @@ Put files in the `public/` folder of a function, and its public route serves the
 
 Nothing runs: the server reads the file itself. A page with twenty images costs no execution slot and writes no execution log, where producing each of them from a function would take twenty runs.
 
-**To publish a site**, create a function, empty its **Script** tab and save — spaces and blank lines count as empty —, add a [public route](05-triggers.md#public-route), and upload the files — from the [Files tab](#putting-files-there), with the [file endpoints](09-api-reference.md#uploading), or by asking an AI agent. Files go up one at a time; folders are created as needed. Uploads share the [rate limit](06-api-keys-and-security.md#5-rate-limiting) of `/api/`, 300 requests per 10 seconds by default, which a script sending a large site has to respect. A site is not replaced as a whole either: a visitor who comes while you upload can see some files old and some new.
+**To publish a site**, create a function, check **Disable script** at the top of its **Script** tab and save, add a [public route](05-triggers.md#public-route), and upload the files — from the [Files tab](#putting-files-there), with the [file endpoints](09-api-reference.md#uploading), or by asking an AI agent. Files go up one at a time; folders are created as needed. Uploads share the [rate limit](06-api-keys-and-security.md#5-rate-limiting) of `/api/`, 300 requests per 10 seconds by default, which a script sending a large site has to respect. A site is not replaced as a whole either: a visitor who comes while you upload can see some files old and some new.
 
 **Link with relative paths.** Your site lives under `/f/<name-or-id>/`, not at the root of the host. Write `css/site.css` or `../img/logo.png`; a link starting with `/`, like `/css/site.css`, leaves your site and answers `404`. Site generators often write links that start with `/`: look for a setting called *base*, *base URL* or *public path*, and give it a relative value (`./` for Vite) or `/f/<name>/`.
 

@@ -416,6 +416,13 @@ func bindFunctionSizeHook(app core.App) {
 	app.OnRecordUpdate(faasboxFunctionsCollection).BindFunc(validateFunctionSizeHook)
 }
 
+// bindFunctionScriptHook does the same for the refusal of an empty enabled
+// script.
+func bindFunctionScriptHook(app core.App) {
+	app.OnRecordCreate(faasboxFunctionsCollection).BindFunc(validateFunctionScriptHook)
+	app.OnRecordUpdate(faasboxFunctionsCollection).BindFunc(validateFunctionScriptHook)
+}
+
 // newFunctionApp is a test app carrying the functions collection, with the name
 // guard bound unless the caller asks to bind it later — which is how a record
 // already stored under an invalid name is staged.
@@ -663,11 +670,12 @@ func TestSyncRecordToDisk_Lockfile(t *testing.T) {
 	}
 }
 
-// TestSyncRecordToDisk_ClearedScript puts the script under the same rule as the two
-// other artefacts: an empty field removes its file. What it must not remove is the
-// directory, which still carries a package.json, a lockfile and a node_modules that
-// clearing a script has nothing to do with.
-func TestSyncRecordToDisk_ClearedScript(t *testing.T) {
+// TestSyncRecordToDisk_DisabledScript puts index.ts under the switch, not under
+// its content: disabled, the file goes and the record keeps the script; enabled
+// again, the stored script is written back. What the switch must not remove is
+// the directory, which still carries a package.json, a lockfile and a
+// node_modules that disabling a script has nothing to do with.
+func TestSyncRecordToDisk_DisabledScript(t *testing.T) {
 	app, err := tests.NewTestApp()
 	if err != nil {
 		t.Fatal(err)
@@ -675,7 +683,7 @@ func TestSyncRecordToDisk_ClearedScript(t *testing.T) {
 	defer app.Cleanup()
 
 	functionsDir := t.TempDir()
-	record := newDetachedFunction("k9m2xq7p4wz1n3v", "cleared")
+	record := newDetachedFunction("k9m2xq7p4wz1n3v", "switched")
 	record.Set("script", "console.log('hi')")
 	record.Set("packageJson", `{"dependencies":{"dayjs":"^1.11.0"}}`)
 	record.Set("bunLock", "resolved")
@@ -695,22 +703,25 @@ func TestSyncRecordToDisk_ClearedScript(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	record.Set("script", "")
+	record.Set("scriptDisabled", true)
 	if err := syncRecordToDisk(app, record, functionsDir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(scriptPath); !os.IsNotExist(err) {
-		t.Errorf("index.ts still on disk with an empty script (stat error: %v)", err)
+		t.Errorf("index.ts still on disk with the script disabled (stat error: %v)", err)
 	}
-	// The other two are untouched: only the field that was cleared loses its file.
+	if got := functionScript(app, record); got != "console.log('hi')" {
+		t.Errorf("stored script = %q, want it kept while disabled", got)
+	}
+	// The other two are untouched: the switch only reaches the script.
 	for _, name := range []string{"package.json", "bun.lock", "node_modules"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Errorf("%s did not survive the cleared script: %v", name, err)
+			t.Errorf("%s did not survive the disabled script: %v", name, err)
 		}
 	}
 
-	// Writing a script again puts the function back where it was.
-	record.Set("script", "console.log('back')")
+	// Enabling it again writes back the script the record kept.
+	record.Set("scriptDisabled", false)
 	if err := syncRecordToDisk(app, record, functionsDir); err != nil {
 		t.Fatal(err)
 	}
@@ -718,74 +729,64 @@ func TestSyncRecordToDisk_ClearedScript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("index.ts not restored: %v", err)
 	}
-	if string(data) != "console.log('back')" {
-		t.Errorf("index.ts = %q, want %q", data, "console.log('back')")
+	if string(data) != "console.log('hi')" {
+		t.Errorf("index.ts = %q, want the stored script %q", data, "console.log('hi')")
 	}
 }
 
-// TestClearedScript_IsNoLongerServed is what the removal is for: the invocation
-// reads the disk, so a stale index.ts made the record and what runs disagree —
-// and the disagreement only surfaced at the next restart on a fresh filesystem,
-// where nothing gets written for an empty script. A script made of blanks is an
-// empty one. The function stays in the inventory throughout.
-func TestClearedScript_IsNoLongerServed(t *testing.T) {
-	for label, cleared := range map[string]string{"empty": "", "blank": "\n  \t\n"} {
-		t.Run(label, func(t *testing.T) {
-			app, err := tests.NewTestApp()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer app.Cleanup()
-			setupFaaSCollections(t, app)
-
-			wantListed := func(when string) {
-				t.Helper()
-				listed, err := listFunctions(app, unrestricted)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(listed) != 1 || listed[0].Name != "echo" {
-					t.Errorf("%s: listFunctions() = %+v, want echo", when, listed)
-				}
-			}
-
-			functionsDir := t.TempDir()
-			saveTestFunction(t, app, functionsDir, "echo", defaultTestScript, "")
-			wantListed("with a script")
-
-			// Same record, no script left on it. What was typed is kept.
-			fn := saveTestFunction(t, app, functionsDir, "echo", cleared, "")
-			if got := functionScript(app, fn); got != cleared {
-				t.Errorf("stored script = %q, want %q", got, cleared)
-			}
-			if _, err := os.Stat(filepath.Join(functionsDir, fn.Id, "index.ts")); !os.IsNotExist(err) {
-				t.Errorf("index.ts still on disk (stat error: %v)", err)
-			}
-			wantListed("without a script")
-			invokeOverHTTP(t, app, functionsDir, "echo", 404, []string{"not found"})
-
-			// The container is thrown away: the boot-time restore must reach the
-			// same state, not resurrect a script the record no longer carries. Nor
-			// does it keep the blank one an earlier version left on a disk that
-			// lasts.
-			freshDir := t.TempDir()
-			stale := filepath.Join(freshDir, fn.Id, "index.ts")
-			if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(stale, []byte("\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			syncDiskFromDB(app, freshDir)
-			wantListed("after a restart")
-			invokeOverHTTP(t, app, freshDir, "echo", 404, []string{"not found"})
-
-			// And a script written again is served again, on the rebuilt filesystem.
-			saveTestFunction(t, app, freshDir, "echo", defaultTestScript, "")
-			wantListed("with the script back")
-			invokeOverHTTP(t, app, freshDir, "echo", 200, []string{`"result"`})
-		})
+// TestDisabledScript_IsNoLongerServed is what the removal is for: the invocation
+// reads the disk, so a stale index.ts would make the record and what runs
+// disagree — and the disagreement would only surface at the next restart on a
+// fresh filesystem. The function stays in the inventory throughout.
+func TestDisabledScript_IsNoLongerServed(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer app.Cleanup()
+	setupFaaSCollections(t, app)
+
+	wantListed := func(when string) {
+		t.Helper()
+		listed, err := listFunctions(app, unrestricted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) != 1 || listed[0].Name != "echo" {
+			t.Errorf("%s: listFunctions() = %+v, want echo", when, listed)
+		}
+	}
+
+	functionsDir := t.TempDir()
+	saveTestFunction(t, app, functionsDir, "echo", defaultTestScript, "")
+	wantListed("with the script enabled")
+
+	// Same record, same script, switched off.
+	fn := storeTestFunction(t, app, functionsDir, "", "echo", defaultTestScript, "", true)
+	if _, err := os.Stat(filepath.Join(functionsDir, fn.Id, "index.ts")); !os.IsNotExist(err) {
+		t.Errorf("index.ts still on disk (stat error: %v)", err)
+	}
+	wantListed("with the script disabled")
+	invokeOverHTTP(t, app, functionsDir, "echo", 404, []string{"not found"})
+
+	// The container is thrown away: the boot-time restore must reach the same
+	// state, and not keep an index.ts it finds on a disk that lasts.
+	freshDir := t.TempDir()
+	stale := filepath.Join(freshDir, fn.Id, "index.ts")
+	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte(defaultTestScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	syncDiskFromDB(app, freshDir)
+	wantListed("after a restart")
+	invokeOverHTTP(t, app, freshDir, "echo", 404, []string{"not found"})
+
+	// And enabled again, it is served again, on the rebuilt filesystem.
+	saveTestFunction(t, app, freshDir, "echo", defaultTestScript, "")
+	wantListed("with the script enabled again")
+	invokeOverHTTP(t, app, freshDir, "echo", 200, []string{`"result"`})
 }
 
 // TestSyncDiskFromDB_RestoresLockfile is the point of persisting it: a restart on a
@@ -888,6 +889,165 @@ func TestEnsureFunctionsCollection_SampleFields(t *testing.T) {
 		}
 		assertFields(t, app)
 	})
+}
+
+// TestEnsureFunctionsCollection_ScriptDisabledField covers the switch on both
+// paths of the idempotent collection setup.
+func TestEnsureFunctionsCollection_ScriptDisabledField(t *testing.T) {
+	assertField := func(t *testing.T, app core.App) {
+		t.Helper()
+		col, err := app.FindCollectionByNameOrId(faasboxFunctionsCollection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		field := col.Fields.GetByName("scriptDisabled")
+		if _, ok := field.(*core.BoolField); !ok {
+			t.Fatalf("scriptDisabled is a %T, want a *core.BoolField", field)
+		}
+	}
+
+	t.Run("at creation", func(t *testing.T) {
+		app := newFunctionApp(t, false)
+		assertField(t, app)
+	})
+
+	t.Run("on an existing collection", func(t *testing.T) {
+		app := newFunctionApp(t, false)
+		col, err := app.FindCollectionByNameOrId(faasboxFunctionsCollection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		col.Fields.RemoveByName("scriptDisabled")
+		if err := app.Save(col); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := ensureFunctionsCollection(app); err != nil {
+			t.Fatal(err)
+		}
+		assertField(t, app)
+	})
+}
+
+// TestValidateFunctionScriptHook covers the refusal of an enabled script with
+// nothing in it, and what it lets through.
+func TestValidateFunctionScriptHook(t *testing.T) {
+	for label, script := range map[string]string{"an empty": "", "a blank": "\n  \t\n"} {
+		t.Run("refuses "+label+" enabled script", func(t *testing.T) {
+			app := newFunctionApp(t, true)
+			bindFunctionScriptHook(app)
+
+			record := newFunctionRecord(t, app, "empty")
+			record.Set("script", script)
+
+			err := app.Save(record)
+			if err == nil {
+				t.Fatal("the empty script was accepted")
+			}
+			// An ApiError, or the client reads a 400 that says nothing.
+			var apiErr *router.ApiError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("refusal is a %T, want a *router.ApiError", err)
+			}
+			if apiErr.Status != http.StatusBadRequest {
+				t.Errorf("refusal status = %d, want 400", apiErr.Status)
+			}
+			// It points at the switch, which is what the caller has to find.
+			if !strings.Contains(apiErr.Message, "scriptDisabled") {
+				t.Errorf("refusal message = %q, it does not name scriptDisabled", apiErr.Message)
+			}
+		})
+	}
+
+	t.Run("accepts an empty script that is disabled", func(t *testing.T) {
+		app := newFunctionApp(t, true)
+		bindFunctionScriptHook(app)
+
+		record := newFunctionRecord(t, app, "site")
+		record.Set("script", "")
+		record.Set("scriptDisabled", true)
+
+		if err := app.Save(record); err != nil {
+			t.Fatalf("a disabled empty script was refused: %v", err)
+		}
+	})
+
+	// What a partial update carries is the script read back from the database,
+	// sealed. Weighed as submitted it would read as empty, and a rename would be
+	// refused for a script nobody touched.
+	t.Run("accepts an update that leaves a sealed script alone", func(t *testing.T) {
+		app := newFunctionApp(t, true)
+		bindFunctionScriptHook(app)
+		setupFieldEncryption(t, app)
+
+		record := newFunctionRecord(t, app, "sealed")
+		if err := app.Save(record); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := app.FindRecordById(faasboxFunctionsCollection, record.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(stored.GetString("script"), cipherPrefix) {
+			t.Fatalf("stored script = %q, want it sealed for this test to mean anything", stored.GetString("script"))
+		}
+
+		stored.Set("name", "renamed")
+		if err := app.Save(stored); err != nil {
+			t.Fatalf("an update that never touched the script was refused: %v", err)
+		}
+	})
+}
+
+// TestValidateFunctionScriptHook_OverHTTP is what the editor meets: it saves
+// through the PocketBase collections API, with a partial body.
+func TestValidateFunctionScriptHook_OverHTTP(t *testing.T) {
+	// The hooks main.go binds, in its order, and the function the editor has open.
+	before := func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+		setupFaaSCollections(t, app)
+		bindFunctionNameHook(app)
+		bindFunctionScriptHook(app)
+		setupFieldEncryption(t, app)
+		saveTestFunctionAs(t, app, t.TempDir(), testFunctionId, "echo", defaultTestScript, "")
+	}
+	url := "/api/collections/" + faasboxFunctionsCollection + "/records/" + testFunctionId
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:            "an emptied enabled script is refused, naming the switch",
+			Method:          http.MethodPatch,
+			URL:             url,
+			Body:            strings.NewReader(`{"script":""}`),
+			Headers:         map[string]string{"Authorization": superuserToken},
+			BeforeTestFunc:  before,
+			ExpectedStatus:  400,
+			ExpectedContent: []string{`The script is empty`, `scriptDisabled`},
+		},
+		{
+			Name:            "an emptied script goes through with the switch",
+			Method:          http.MethodPatch,
+			URL:             url,
+			Body:            strings.NewReader(`{"script":"","scriptDisabled":true}`),
+			Headers:         map[string]string{"Authorization": superuserToken},
+			BeforeTestFunc:  before,
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"scriptDisabled":true`},
+		},
+		{
+			Name:            "a rename that leaves the script alone goes through",
+			Method:          http.MethodPatch,
+			URL:             url,
+			Body:            strings.NewReader(`{"name":"renamed"}`),
+			Headers:         map[string]string{"Authorization": superuserToken},
+			BeforeTestFunc:  before,
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"name":"renamed"`},
+		},
+	}
+
+	for _, s := range scenarios {
+		s.Test(t)
+	}
 }
 
 // TestValidateFunctionSizeHook covers the four caps the hook holds, on the path

@@ -59,8 +59,8 @@ const maxSampleSize = 16 << 10 // 16,384 characters
 const maxEnvSize = 100 << 10 // 102,400 characters
 
 // ensureFunctionsCollection creates the faasbox_functions collection if it doesn't exist,
-// or migrates it by adding missing fields (script, packageJson, sampleBody,
-// sampleHeaders, depsStatus, depsError, bunLock).
+// or migrates it by adding missing fields (script, scriptDisabled, packageJson,
+// sampleBody, sampleHeaders, depsStatus, depsError, bunLock).
 func ensureFunctionsCollection(app core.App) error {
 	col, err := app.FindCollectionByNameOrId(faasboxFunctionsCollection)
 	if err != nil {
@@ -72,6 +72,7 @@ func ensureFunctionsCollection(app core.App) error {
 			&core.TextField{Name: "env", Hidden: true, Max: maxEnvSize},
 			&core.JSONField{Name: "plainEnv"},
 			&core.TextField{Name: "script", Max: cipherMax(maxSourceSize)},
+			newScriptDisabledField(),
 			&core.TextField{Name: "packageJson", Max: cipherMax(maxSourceSize)},
 			newSampleBodyField(),
 			newSampleHeadersField(),
@@ -105,6 +106,10 @@ func ensureFunctionsCollection(app core.App) error {
 	}
 	if col.Fields.GetByName("script") == nil {
 		col.Fields.Add(&core.TextField{Name: "script", Max: cipherMax(maxSourceSize)})
+		needsSave = true
+	}
+	if col.Fields.GetByName("scriptDisabled") == nil {
+		col.Fields.Add(newScriptDisabledField())
 		needsSave = true
 	}
 	if col.Fields.GetByName("packageJson") == nil {
@@ -186,6 +191,16 @@ func ensureFunctionsCollection(app core.App) error {
 // record before the hook that fills it ever ran.
 func newNameHashField() *core.TextField {
 	return &core.TextField{Name: "nameHash"}
+}
+
+// newScriptDisabledField declares the switch that turns a function into a site:
+// set, the function runs no code and only serves its public/ folder.
+//
+// The name is negative on purpose: the zero value of a boolean, the one a body
+// that never mentions the field decodes to, keeps the script running. Left in
+// the clear: it says nothing of the code.
+func newScriptDisabledField() *core.BoolField {
+	return &core.BoolField{Name: "scriptDisabled"}
 }
 
 // newSampleBodyField and newSampleHeadersField declare the call the editor's
@@ -422,6 +437,38 @@ func validateFunctionSizeHook(e *core.RecordEvent) error {
 	return e.Next()
 }
 
+// validateFunctionScriptHook refuses an enabled script with nothing in it. A site
+// is declared by disabling the script (scriptDisabled), never by emptying it: an
+// empty script that was still written to disk would start Bun only to print
+// nothing, and the refusal points at the switch rather than guess.
+//
+// Blanks count as empty: a script of spaces and newlines runs nothing either.
+//
+// What is weighed is the value the record will store. A partial update — a
+// rename, the switch flipped on its own — carries the script loaded from the
+// database, sealed: functionTextInput would read it as empty and refuse a save
+// that never touched the script, so a sealed value is opened first. Only a value
+// that actually opens counts as sealed, the test encryptField applies: a script
+// submitted in the clear that merely starts with the cipher prefix is weighed as
+// written — it is not empty, and the sealing hook will seal it — and so is a
+// stored value that no longer opens, which is not empty either.
+//
+// Bound on the record hooks, so it holds on every path that writes: the editor,
+// the management API, MCP and the PocketBase admin. The refusal is an ApiError
+// for the reason validateFunctionNameHook gives.
+func validateFunctionScriptHook(e *core.RecordEvent) error {
+	script := e.Record.GetString("script")
+	if alreadySealed(script) {
+		script = functionScript(e.App, e.Record)
+	}
+	if !e.Record.GetBool("scriptDisabled") && strings.TrimSpace(script) == "" {
+		return apis.NewBadRequestError(
+			"The script is empty. Write one, or disable it (scriptDisabled) "+
+				"to serve only the files of the public/ folder.", nil)
+	}
+	return e.Next()
+}
+
 // functionTextInput reads one of the bounded columns as the request left it. A
 // partial update carries the value loaded from the database, which is already
 // sealed and is not what this check is about — the caller did not submit it, and
@@ -478,14 +525,15 @@ func encryptPlainEnvHook(e *core.RecordEvent) error {
 
 // syncRecordToDisk writes a single faasbox_functions record to disk. It creates
 // the function directory and mirrors the three artefacts the record carries:
-// index.ts, package.json and bun.lock. A field that is empty removes its file
-// rather than leaving the previous one in place.
+// index.ts, package.json and bun.lock. package.json and bun.lock are removed
+// when their field is empty, index.ts when the script is disabled, rather than
+// leaving the previous file in place.
 //
 // **The sample call the record also carries is not one of them.** sampleBody and
 // sampleHeaders are how the editor invokes the function, not source bun
 // compiles: nothing on disk reads them, and writing them there would put a
 // request payload in the directory the subprocess runs in. The directory itself stays: it
-// may still hold a valid package.json and its node_modules, which clearing a
+// may still hold a valid package.json and its node_modules, which disabling a
 // script has nothing to do with — removing it is what deleting the function does.
 //
 // The directory is named by the record id, never by the name: a rename then
@@ -505,23 +553,22 @@ func syncRecordToDisk(app core.App, record *core.Record, functionsDir string) er
 		return fmt.Errorf("failed to create directory %s: %w", dir, err)
 	}
 
-	// The three artefacts follow one rule: an empty field removes its file. A
-	// script left behind by a record that no longer carries one would keep running
-	// code the database has forgotten — until a restart on a fresh filesystem
-	// stopped writing it, and the function turned into a 404 with nothing having
-	// been touched in between.
+	// The script follows the switch, not its content: index.ts is on disk exactly
+	// when the script is enabled. An enabled script is never blank —
+	// validateFunctionScriptHook refused it — and a disabled one stays on the
+	// record, so enabling it again writes it back as it was. Everything else reads
+	// the disk and follows: invoke answers 404, /f/ serves only public/.
 	//
-	// A script made of blanks is an empty one: there is nothing in it to run, and
-	// Bun would start only to print nothing. It is weighed here and not where it is
-	// saved, so the record keeps what was typed: execution reads the disk.
+	// Removed rather than left behind: a stale index.ts would keep running code
+	// the record says is off, until a restart on a fresh filesystem stopped
+	// writing it and the function changed with nothing touched in between.
 	scriptPath := filepath.Join(dir, "index.ts")
-	script := functionScript(app, record)
-	if strings.TrimSpace(script) != "" {
-		if err := writeIfChanged(scriptPath, []byte(script), 0o644); err != nil {
+	if !record.GetBool("scriptDisabled") {
+		if err := writeIfChanged(scriptPath, []byte(functionScript(app, record)), 0o644); err != nil {
 			return fmt.Errorf("failed to write index.ts for %s: %w", name, err)
 		}
 	} else {
-		os.Remove(scriptPath) // no script on the record: do not leave a stale one
+		os.Remove(scriptPath) // the script is off: do not leave a stale one
 	}
 
 	pkgPath := filepath.Join(dir, "package.json")

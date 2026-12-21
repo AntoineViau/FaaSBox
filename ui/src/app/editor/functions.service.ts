@@ -17,7 +17,7 @@ const BASE_URL = '/api/collections/faasbox_functions/records';
  * must too, or a re-read record would lose a field the list had.
  */
 const FUNCTION_FIELDS =
-  'id,name,script,packageJson,sampleBody,sampleHeaders,depsStatus,depsError,created,updated';
+  'id,name,script,scriptDisabled,packageJson,sampleBody,sampleHeaders,depsStatus,depsError,created,updated';
 
 /** Server-side subscription name carrying dependency installation states. */
 const DEPS_TOPIC = 'faasbox_deps';
@@ -112,7 +112,7 @@ export class FunctionsService {
   update(
     id: string,
     data: Partial<
-      Pick<FaasboxFunction, 'name' | 'script' | 'packageJson'> &
+      Pick<FaasboxFunction, 'name' | 'script' | 'scriptDisabled' | 'packageJson'> &
         FunctionSample & { plainEnv?: Record<string, string> }
     >,
   ) {

@@ -94,8 +94,8 @@ export class FilesTabComponent {
   readonly functionId = input.required<string>();
   /** Shown in the breadcrumb, never sent: the header must read like the sidebar. */
   readonly functionName = input.required<string>();
-  /** The saved script holds something to run. */
-  readonly hasScript = input.required<boolean>();
+  /** The saved function runs its script: it is not disabled. */
+  readonly runsScript = input.required<boolean>();
   /** The function answers at a public address right now. */
   readonly published = input.required<boolean>();
   /** The tab is on screen: the open one, with the tabs unfolded. */
@@ -135,7 +135,7 @@ export class FilesTabComponent {
   protected readonly pageReplacesScript = computed(
     () =>
       this.published() &&
-      this.hasScript() &&
+      this.runsScript() &&
       !this.loading() &&
       holdsIndexPage(this.path(), this.entries()),
   );
@@ -145,8 +145,9 @@ export class FilesTabComponent {
     // them here would fight it. Keyed on the id, so renaming the open function
     // does not send the tab back to its root for a change that moved nothing.
     //
-    // A function without a script opens on public/, the folder it serves.
-    // Untracked: saving an emptied script must not move what is on screen.
+    // A function whose script is disabled opens on public/, the folder it
+    // serves. Untracked: disabling the script and saving must not move what is
+    // on screen.
     //
     // The disk emits no event and a hidden tab is never destroyed, so coming
     // back re-reads it. One effect for both: a function opened right on this
@@ -157,7 +158,7 @@ export class FilesTabComponent {
       untracked(() => {
         if (id !== this.openedId) {
           this.openedId = id;
-          this.enter(this.hasScript() ? '' : PUBLIC_DIR);
+          this.enter(this.runsScript() ? '' : PUBLIC_DIR);
         } else if (shown) {
           void this.reload(true);
         }
@@ -182,7 +183,7 @@ export class FilesTabComponent {
   /**
    * Re-reads the current directory, and the file open beside it: what a run
    * writes on disk is as likely to have changed as the listing. A file that left
-   * the listing closes — index.ts, once the script is emptied. Public because
+   * the listing closes — index.ts, once the script is disabled. Public because
    * the editor calls it too: when it reloads the open function, and when that
    * function was saved, here or elsewhere.
    *

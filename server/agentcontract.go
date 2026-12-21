@@ -109,14 +109,16 @@ What you need to know before writing one:
 
    The same trigger publishes the function's public/ folder: each file answers
    at /f/{idOrName}/ followed by its path, without running the function, and
-   public/index.html answers at /f/{idOrName}/ itself. A site needs no script at
-   all. When public/index.html exists, GET and HEAD get that page, with or
-   without the trailing slash, and the script only answers the other methods: do
-   not add that file to a function whose script must answer a GET, such as an
-   OAuth callback. Everything under public/ is readable by anyone: never put a
-   secret, a database or a source file there. Link between files with relative
-   paths — a path starting with "/" leaves the site. Names starting with a dot
-   are not served, and a path that names no file is a 404, never a run.`
+   public/index.html answers at /f/{idOrName}/ itself. A site that runs no code
+   is declared with "scriptDisabled": true and needs no script; an empty script
+   is refused while the script is enabled. When public/index.html exists, GET
+   and HEAD get that page, with or without the trailing slash, and the script
+   only answers the other methods: do not add that file to a function whose
+   script must answer a GET, such as an OAuth callback. Everything under
+   public/ is readable by anyone: never put a secret, a database or a source
+   file there. Link between files with relative paths — a path starting with
+   "/" leaves the site. Names starting with a dot are not served, and a path
+   that names no file is a 404, never a run.`
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.

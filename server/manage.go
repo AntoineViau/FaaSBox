@@ -44,16 +44,19 @@ import (
 //   - PlainEnv nil means untouched, `{}` means erase every secret;
 //   - Triggers nil means the triggers stay, `[]` means remove them all.
 //
-// The script, the package.json and the sample call do not: PUT replaces the
-// function, so what the body does not carry is what the function no longer has.
+// The script, its switch, the package.json and the sample call do not: PUT
+// replaces the function, so what the body does not carry is what the function no
+// longer has. A PUT that leaves out scriptDisabled therefore enables the script,
+// and an empty one is then refused rather than silently served as a site.
 type manageRequest struct {
-	Name          string          `json:"name"`
-	Script        string          `json:"script"`
-	PackageJson   string          `json:"packageJson"`
-	SampleBody    string          `json:"sampleBody"`
-	SampleHeaders []sampleHeader  `json:"sampleHeaders"`
-	PlainEnv      json.RawMessage `json:"plainEnv"`
-	Triggers      []manageTrigger `json:"triggers"`
+	Name           string          `json:"name"`
+	Script         string          `json:"script"`
+	ScriptDisabled bool            `json:"scriptDisabled"`
+	PackageJson    string          `json:"packageJson"`
+	SampleBody     string          `json:"sampleBody"`
+	SampleHeaders  []sampleHeader  `json:"sampleHeaders"`
+	PlainEnv       json.RawMessage `json:"plainEnv"`
+	Triggers       []manageTrigger `json:"triggers"`
 }
 
 // functionContract is what the three reading routes answer with. The id is here
@@ -63,15 +66,16 @@ type manageRequest struct {
 // SampleHeaders is a list here and one serialised string in the column. The
 // conversion between the two is in sample.go, and it is there only once.
 type functionContract struct {
-	Id            string            `json:"id"`
-	Name          string            `json:"name"`
-	Script        string            `json:"script"`
-	PackageJson   string            `json:"packageJson"`
-	SampleBody    string            `json:"sampleBody"`
-	SampleHeaders []sampleHeader    `json:"sampleHeaders"`
-	DepsStatus    string            `json:"depsStatus"`
-	DepsError     string            `json:"depsError"`
-	Triggers      []triggerContract `json:"triggers"`
+	Id             string            `json:"id"`
+	Name           string            `json:"name"`
+	Script         string            `json:"script"`
+	ScriptDisabled bool              `json:"scriptDisabled"`
+	PackageJson    string            `json:"packageJson"`
+	SampleBody     string            `json:"sampleBody"`
+	SampleHeaders  []sampleHeader    `json:"sampleHeaders"`
+	DepsStatus     string            `json:"depsStatus"`
+	DepsError      string            `json:"depsError"`
+	Triggers       []triggerContract `json:"triggers"`
 }
 
 // createFunctionHandler answers POST /api/faasbox/functions.

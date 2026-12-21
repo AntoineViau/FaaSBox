@@ -24,7 +24,8 @@ import (
 // sealed, while the rest of the suite keeps readable fixtures.
 
 // sealedApp is a test app carrying the four collections and the encryption
-// hooks, in the order main.go binds them.
+// hooks, in the order main.go binds them — the refusal of an empty script first,
+// since it weighs what the sealing will store.
 func sealedApp(t testing.TB) *tests.TestApp {
 	t.Helper()
 
@@ -35,6 +36,7 @@ func sealedApp(t testing.TB) *tests.TestApp {
 	t.Cleanup(app.Cleanup)
 
 	setupFaaSCollections(t, app)
+	bindFunctionScriptHook(app)
 	setupFieldEncryption(t, app)
 	return app
 }
@@ -110,7 +112,8 @@ func TestSealedField_SecondSaveDoesNotStackALayer(t *testing.T) {
 // Believing the prefix rather than verifying it would store such a value **in
 // the clear** — the one property the scheme exists to establish — and, on a
 // source column, nothing would open it on the way back: the accessor would yield
-// the empty string and the disk sync would remove the file.
+// the empty string. The refusal of an empty script runs before the sealing and
+// must not take it for one either: it is weighed as written.
 func TestSealedField_PlaintextLookingSealedIsStillSealed(t *testing.T) {
 	app := sealedApp(t)
 	functionsDir := t.TempDir()
@@ -134,7 +137,7 @@ func TestSealedField_PlaintextLookingSealedIsStillSealed(t *testing.T) {
 	}
 
 	// The half that would have been destructive: an unreadable script yields the
-	// empty string, and an empty script removes its file.
+	// empty string, and the disk would get an empty index.ts in place of it.
 	if err := syncRecordToDisk(app, fresh, functionsDir); err != nil {
 		t.Fatal(err)
 	}
