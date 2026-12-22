@@ -157,7 +157,7 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_function",
 		Title:       "Read a function",
-		Description: "Read one function: its script, its package.json, the sample call saved with it, its triggers and where its dependency install stands. Secrets are never returned — they can be written, not read back.",
+		Description: "Read one function: its script and whether it is disabled (scriptDisabled, a site that runs no code), its package.json, the sample call saved with it, its triggers and where its dependency install stands. Secrets are never returned — they can be written, not read back.",
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpFunctionArgs) (*mcp.CallToolResult, any, error) {
 		contract, err := getFunction(app, allowed, in.IdOrName)
@@ -323,6 +323,7 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 		Name:  "get_function_logs",
 		Title: "Read a function's history",
 		Description: "Read the last runs of a function, most recent first: status, duration, stdout, stderr, exit code and the envelope each run received — which says how it was called, not only with what. " +
+			"The envelope comes back as an object, or as a string once it was cut to fit the record, since it is no longer JSON — and as null on a \"missed\" entry, which records cron runs missed while the server was down rather than a run. " +
 			"This is the only way to see what a trigger did — a run nobody asked for answers no one, and its log entry is the trace it leaves.",
 		Annotations: readOnly,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpLogsArgs) (*mcp.CallToolResult, any, error) {

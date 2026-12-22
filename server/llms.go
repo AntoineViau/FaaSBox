@@ -162,7 +162,8 @@ and there is no undo. Ask the user before deleting anything.
 
 POST /invoke/{idOrName} takes any UTF-8 body — JSON, text, XML, a form — up to
 1 MB by default, and hands it to the function as the "body" of an HTTP
-envelope. Your X-API-Key never reaches the function. A run that worked answers:
+envelope: a body that is not UTF-8 is a 400, a larger one a 413. Your X-API-Key
+never reaches the function. A run that worked answers:
 
     {"function":"hello","result":{...},"duration_ms":42,"stderr":"","truncated":false}
 
@@ -170,12 +171,19 @@ envelope. Your X-API-Key never reaches the function. A run that worked answers:
 that failed answers 500 with "error", "stdout" and "stderr": read them to fix
 the function. A 500 whose error is about dependencies means the install failed:
 fix "packageJson". 504 means the run went past 30 seconds, 429 that every
-execution slot is taken.
+execution slot is taken. 502 means the output was cut at the capture limit,
+1 MB by default, and what is left is not JSON: return less.
 
 GET /api/faasbox/functions/{idOrName}/logs answers the last runs, newest first:
 50 by default, "limit" up to 200. It is the only way to see what a cron or
-startup run did. Each entry carries "trigger", "status", "stdout", "stderr",
-"requestPayload", "exitCode" and "created".
+startup run did. Each entry carries "id", "functionName" — the name the
+function had when it ran —, "trigger", "status", "durationMs", "stdout",
+"stderr", "requestPayload", "exitCode", "truncated" and "created". A stored
+entry is cut to fit — 8 KB for each output, 4 KB for the envelope, by default —
+and "truncated" says so. "requestPayload" is the envelope the run received: an
+object, or an escaped string once it was cut, since it is no longer JSON. It is
+null on an entry whose "status" is "missed", which records the runs a cron
+trigger missed while the server was down rather than a run.
 
 ## Files in a function's folder
 

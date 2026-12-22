@@ -84,7 +84,7 @@ Executes the function the path segment designates.
     }
     ```
 
-    Truncation alone is not an error: an output cut below the limit that still parses as JSON, or that was free text to begin with, is returned normally with `"truncated": true`. The refusal only fires when the truncation is what broke the parsing.
+    Truncation alone is not an error: a `stdout` cut at the limit that still parses as JSON, or a run where only `stderr` was cut, is returned normally with `"truncated": true`. A cut `stdout` that does not parse is refused whatever it held, free text included: returning the surviving fragment would pass a mutilated answer off as a complete one.
 
 ### Which one the segment designates
 

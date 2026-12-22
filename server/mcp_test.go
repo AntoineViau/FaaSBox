@@ -137,6 +137,15 @@ func TestMCPServerAdvertises(t *testing.T) {
 			t.Errorf("update_function description does not name the plainEnv trap: %q", d)
 		}
 
+		// What a reading tool hands back in a shape the agent would not assume:
+		// a site's switch, and an envelope that a cut left as a string.
+		if d := got["get_function"].Description; !strings.Contains(d, "scriptDisabled") {
+			t.Errorf("get_function description does not name scriptDisabled: %q", d)
+		}
+		if d := got["get_function_logs"].Description; !strings.Contains(d, "as a string") {
+			t.Errorf("get_function_logs description does not say a cut envelope comes back as a string: %q", d)
+		}
+
 		// The sample is documentation an agent publishes to every reader of the
 		// instance. What keeps a live token out of it is this sentence, since
 		// the tool description is the only place the agent reads.

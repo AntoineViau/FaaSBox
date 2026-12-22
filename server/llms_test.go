@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -101,6 +102,11 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				"PUT    /api/faasbox/functions/{idOrName}/page-accounts",
 				"DELETE /api/faasbox/functions/{idOrName}/page-accounts?username=NAME",
 				"401", "never read back", "opens the page to anyone again", `as "user"`,
+				// what /invoke refuses, which MCP relays as a tool error instead
+				"not UTF-8 is a 400", "a larger one a 413", "502 means the output was cut",
+				// and what a log entry carries, the shape a cut envelope comes back in
+				`"durationMs"`, `"truncated" says so`, "an escaped string once it was cut",
+				`null on an entry whose "status" is "missed"`,
 				// the traps, said since nothing applies them in code here
 				"PUT the whole object back",
 				`"plainEnv" sent as an empty object deletes`,
@@ -116,6 +122,30 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 			}
 		},
 	}).Test(t)
+}
+
+// TestLLMsTxt_NamesEveryLogField holds the guide's list of log fields to the
+// contract the log route publishes, read off logContract itself: a field added
+// there and forgotten here fails this test instead of leaving an agent unaware
+// of it. Read through llmsTxt rather than the router — what is under test is a
+// paragraph of the composition, which TestLLMsTxt_ServedToAnyone already
+// carries over the wire.
+func TestLLMsTxt_NamesEveryLogField(t *testing.T) {
+	guide := llmsTxt("", noPages)
+	start := strings.Index(guide, "GET /api/faasbox/functions/{idOrName}/logs answers")
+	end := strings.Index(guide, "## Files in a function's folder")
+	if start < 0 || end < start {
+		t.Fatalf("the guide has no paragraph on the logs before its files section")
+	}
+	paragraph := guide[start:end]
+
+	fields := reflect.TypeFor[logContract]()
+	for i := range fields.NumField() {
+		name, _, _ := strings.Cut(fields.Field(i).Tag.Get("json"), ",")
+		if !strings.Contains(paragraph, `"`+name+`"`) {
+			t.Errorf("the guide does not name the log field %q", name)
+		}
+	}
 }
 
 // TestLLMsTxt_NamesTheInstance covers the title: the one the MCP server

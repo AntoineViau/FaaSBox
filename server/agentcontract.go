@@ -23,7 +23,7 @@ package main
 
 // writingContract is the opening paragraph and the first five points, and
 // nothing that names a transport: no tool, no route, no verb of the agent's own
-// calls. The GET and HEAD of point 5 are a visitor's, on the public page.
+// calls. Every method point 5 names is a visitor's, on the public page.
 //
 // The opening paragraph carries the disk, because an agent that had only "a
 // separate subprocess" read it as "stateless", and refused its user a database
@@ -101,9 +101,15 @@ What you need to know before writing one:
    A cron expression is read in the timezone of its own trigger: "timezone"
    carries an IANA zone name such as "Europe/Paris", and omitting it means UTC.
    A "route" trigger carries no schedule and **publishes** the function: anyone,
-   without a key, can then call it at /f/{idOrName} on the instance's pages host.
-   On that route stdout must be a response envelope — {"status","headers","body"},
-   "body" a string and required — or the caller gets a 502. A function has one
+   without a key, can then call it at /f/{idOrName} on the instance's pages host,
+   with GET, HEAD, POST, PUT, PATCH or DELETE, and the function reads the method
+   in its envelope. OPTIONS never reaches it: the server answers a preflight
+   itself. On that route stdout must be a response envelope and nothing else —
+   {"status","headers","body","bodyEncoding"} — or the caller gets a 502. "body"
+   is a string and required; "status" an integer from 200 to 599, 200 when left
+   out; "headers" a flat object of strings, text/plain when it names no
+   content-type. Bytes that are not text, such as an image or a PDF, go
+   base64-encoded in "body", with "bodyEncoding": "base64". A function has one
    route at most; a second is refused. Add one only when the user asked for a
    public endpoint.
 
@@ -114,11 +120,12 @@ What you need to know before writing one:
    is refused while the script is enabled. When public/index.html exists, GET
    and HEAD get that page, with or without the trailing slash, and the script
    only answers the other methods: do not add that file to a function whose
-   script must answer a GET, such as an OAuth callback. Everything under
-   public/ is readable by anyone: never put a secret, a database or a source
-   file there. Link between files with relative paths — a path starting with
-   "/" leaves the site. Names starting with a dot are not served, and a path
-   that names no file is a 404, never a run.`
+   script must answer a GET, such as an OAuth callback. With the script
+   disabled, those other methods answer 404: such a site takes no write.
+   Everything under public/ is readable by anyone: never put a secret, a
+   database or a source file there. Link between files with relative paths — a
+   path starting with "/" leaves the site. Names starting with a dot are not
+   served, and a path that names no file is a 404, never a run.`
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.

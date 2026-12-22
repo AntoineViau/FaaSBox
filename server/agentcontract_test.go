@@ -26,6 +26,7 @@ var contractMarkers = []string{
 	"day-of-week",    // cron expression
 	"startup",        // the second kind of trigger
 	"/f/{idOrName}",  // the third, which publishes the function
+	"bodyEncoding",   // and the envelope its answer takes, bytes included
 	"public/",        // and the folder of files it publishes with it
 	"signed in with", // and who signed in to its page
 	"1439",           // and the bound on its delay
@@ -38,8 +39,12 @@ var contractMarkers = []string{
 // nothing in it speaks of a tool, a route or a sentence only one reader can act
 // on. An agent reading the guide was told "an invocation you ask for" carries
 // the MCP envelope, which its own POST /invoke does not produce.
+//
+// PUT alone is not banned: point 5 names the methods a visitor calls a public
+// page with, PUT among them. What is banned is PUT as the agent's own verb, in
+// the phrasings the guide's sixth point gives it.
 func TestWritingContractNamesNoTransport(t *testing.T) {
-	for _, phrase := range []string{"These tools", "update_function", "invoke_function", "PUT", "you ask for"} {
+	for _, phrase := range []string{"These tools", "update_function", "invoke_function", "PUT replaces", "PUT the whole", "you ask for"} {
 		if strings.Contains(writingContract, phrase) {
 			t.Errorf("the shared contract says %q, which belongs to one transport", phrase)
 		}
@@ -47,20 +52,28 @@ func TestWritingContractNamesNoTransport(t *testing.T) {
 }
 
 // TestWritingContractSaysWhatARoutePublishes covers the sentences an agent
-// cannot guess: the folder goes out with the function, a site is declared by
-// disabling the script, its index.html takes the script's readers, all of it is
-// public, and a link starting with "/" leaves the site — which is what a site
-// generator writes by default.
+// cannot guess: the methods that reach a published function and the one that
+// never does, the envelope its answer takes — bytes that are not text included —
+// the folder goes out with the function, a site is declared by disabling the
+// script and then takes no write, its index.html takes the script's readers,
+// all of it is public, and a link starting with "/" leaves the site — which is
+// what a site generator writes by default.
 func TestWritingContractSaysWhatARoutePublishes(t *testing.T) {
 	contract := strings.Join(strings.Fields(writingContract), " ")
 	point := contract[strings.Index(contract, " 5. "):]
 	for _, want := range []string{
+		"GET, HEAD, POST, PUT, PATCH or DELETE",
+		"OPTIONS never reaches it",
+		"nothing else",
+		`"bodyEncoding": "base64"`,
+		"from 200 to 599",
 		"publishes the function's public/ folder",
 		"public/index.html answers at /f/{idOrName}/ itself",
 		`declared with "scriptDisabled": true and needs no script`,
 		"an empty script is refused while the script is enabled",
 		"GET and HEAD get that page, with or without the trailing slash",
 		"the script only answers the other methods",
+		"those other methods answer 404",
 		"Everything under public/ is readable by anyone",
 		"never put a secret",
 		"Link between files with relative paths",
