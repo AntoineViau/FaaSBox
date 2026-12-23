@@ -1,14 +1,7 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  HostListener,
-  inject,
-  input,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 
 import { AuthService } from '@/auth/auth.service';
+import { ModalComponent } from '@/dialog/modal.component';
 import { errorText } from '@/editor/error-text';
 import { DEMO_MODE_HINT } from '@/instance/instance.service';
 import { ZardAlertComponent } from '@shared/components/alert';
@@ -33,13 +26,15 @@ import { ZardInputDirective } from '@shared/components/input';
  * passing the call up through an `output()` would wire the same handler into
  * every page that has a header.
  *
- * The dialog is written here, after the invoke hint's: there is still no shared
- * dialog component, and two callers are not yet the moment to vendor one.
+ * The dialog is drawn in the shared frame (dialog/modal.component.ts), at its
+ * narrow width, and the frame ignores Escape while a change is in flight:
+ * between the PATCH and the new sign-in, the tab holds a dead token.
  */
 @Component({
   selector: 'app-account',
   standalone: true,
   imports: [
+    ModalComponent,
     ZardAlertComponent,
     ZardButtonComponent,
     ZardFormControlComponent,
@@ -67,122 +62,116 @@ import { ZardInputDirective } from '@shared/components/input';
     </span>
 
     @if (dialogOpen()) {
-      <div
-        class="fixed inset-0 z-50 flex justify-center overflow-y-auto bg-black/50 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="account-title"
+      <app-modal
+        titleId="account-title"
+        width="sm"
+        [dismissible]="!loading()"
+        (dismiss)="onEscape()"
       >
-        <div
-          class="my-auto w-full max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg"
-        >
-          <h2 id="account-title" class="text-sm font-semibold">Account</h2>
+        <h2 id="account-title" class="text-sm font-semibold">Account</h2>
 
-          @if (done()) {
-            <p class="mt-3 text-sm">
-              Account updated. Every other session — other browsers, the PocketBase admin — is
-              signed out.
-            </p>
-            <div class="mt-4 flex justify-end">
-              <button z-button zSize="sm" type="button" (click)="close()">Close</button>
+        @if (done()) {
+          <p class="mt-3 text-sm">
+            Account updated. Every other session — other browsers, the PocketBase admin — is signed
+            out.
+          </p>
+          <div class="mt-4 flex justify-end">
+            <button z-button zSize="sm" type="button" (click)="close()">Close</button>
+          </div>
+        } @else {
+          <!-- novalidate: the address format is PocketBase's to judge, and its
+               refusal is shown like any other. The browser's own check would
+               stop the submit with a rule of its own. -->
+          <form class="mt-3 flex flex-col gap-4" novalidate (submit)="submit($event)">
+            @if (errorMessage()) {
+              <z-alert zType="destructive" zTitle="Error" [zDescription]="errorMessage()" />
+            }
+
+            <z-form-field>
+              <label z-form-label zRequired for="account-email">Email</label>
+              <z-form-control [helpText]="emailChanged() ? EMAIL_CHANGE_HINT : ''">
+                <input
+                  z-input
+                  id="account-email"
+                  type="email"
+                  autocomplete="username"
+                  [value]="email()"
+                  [disabled]="loading() || loadedEmail() === null"
+                  (input)="email.set($any($event.target).value)"
+                />
+              </z-form-control>
+            </z-form-field>
+
+            <z-form-field>
+              <label z-form-label for="account-new">New password</label>
+              <z-form-control helpText="Leave empty to keep the current one.">
+                <input
+                  z-input
+                  id="account-new"
+                  type="password"
+                  autocomplete="new-password"
+                  [value]="newPassword()"
+                  [disabled]="loading()"
+                  (input)="newPassword.set($any($event.target).value)"
+                />
+              </z-form-control>
+            </z-form-field>
+
+            <z-form-field>
+              <label z-form-label for="account-confirm">Confirm new password</label>
+              <z-form-control [errorMessage]="mismatch() ? 'The new passwords do not match.' : ''">
+                <input
+                  z-input
+                  id="account-confirm"
+                  type="password"
+                  autocomplete="new-password"
+                  [value]="confirmPassword()"
+                  [disabled]="loading()"
+                  (input)="confirmPassword.set($any($event.target).value)"
+                />
+              </z-form-control>
+            </z-form-field>
+
+            <!-- Last: it confirms what precedes, it is not a change. -->
+            <z-form-field>
+              <label z-form-label zRequired for="account-current">Current password</label>
+              <z-form-control helpText="Required to save any change.">
+                <input
+                  z-input
+                  id="account-current"
+                  type="password"
+                  autocomplete="current-password"
+                  [value]="currentPassword()"
+                  [disabled]="loading()"
+                  (input)="currentPassword.set($any($event.target).value)"
+                />
+              </z-form-control>
+            </z-form-field>
+
+            <div class="flex justify-end gap-2">
+              <button
+                z-button
+                zType="outline"
+                zSize="sm"
+                type="button"
+                [zDisabled]="loading()"
+                (click)="close()"
+              >
+                Cancel
+              </button>
+              <button
+                z-button
+                zSize="sm"
+                type="submit"
+                [zLoading]="loading()"
+                [zDisabled]="!canSubmit()"
+              >
+                Save
+              </button>
             </div>
-          } @else {
-            <!-- novalidate: the address format is PocketBase's to judge, and its
-                 refusal is shown like any other. The browser's own check would
-                 stop the submit with a rule of its own. -->
-            <form class="mt-3 flex flex-col gap-4" novalidate (submit)="submit($event)">
-              @if (errorMessage()) {
-                <z-alert zType="destructive" zTitle="Error" [zDescription]="errorMessage()" />
-              }
-
-              <z-form-field>
-                <label z-form-label zRequired for="account-email">Email</label>
-                <z-form-control [helpText]="emailChanged() ? EMAIL_CHANGE_HINT : ''">
-                  <input
-                    z-input
-                    id="account-email"
-                    type="email"
-                    autocomplete="username"
-                    [value]="email()"
-                    [disabled]="loading() || loadedEmail() === null"
-                    (input)="email.set($any($event.target).value)"
-                  />
-                </z-form-control>
-              </z-form-field>
-
-              <z-form-field>
-                <label z-form-label for="account-new">New password</label>
-                <z-form-control helpText="Leave empty to keep the current one.">
-                  <input
-                    z-input
-                    id="account-new"
-                    type="password"
-                    autocomplete="new-password"
-                    [value]="newPassword()"
-                    [disabled]="loading()"
-                    (input)="newPassword.set($any($event.target).value)"
-                  />
-                </z-form-control>
-              </z-form-field>
-
-              <z-form-field>
-                <label z-form-label for="account-confirm">Confirm new password</label>
-                <z-form-control
-                  [errorMessage]="mismatch() ? 'The new passwords do not match.' : ''"
-                >
-                  <input
-                    z-input
-                    id="account-confirm"
-                    type="password"
-                    autocomplete="new-password"
-                    [value]="confirmPassword()"
-                    [disabled]="loading()"
-                    (input)="confirmPassword.set($any($event.target).value)"
-                  />
-                </z-form-control>
-              </z-form-field>
-
-              <!-- Last: it confirms what precedes, it is not a change. -->
-              <z-form-field>
-                <label z-form-label zRequired for="account-current">Current password</label>
-                <z-form-control helpText="Required to save any change.">
-                  <input
-                    z-input
-                    id="account-current"
-                    type="password"
-                    autocomplete="current-password"
-                    [value]="currentPassword()"
-                    [disabled]="loading()"
-                    (input)="currentPassword.set($any($event.target).value)"
-                  />
-                </z-form-control>
-              </z-form-field>
-
-              <div class="flex justify-end gap-2">
-                <button
-                  z-button
-                  zType="outline"
-                  zSize="sm"
-                  type="button"
-                  [zDisabled]="loading()"
-                  (click)="close()"
-                >
-                  Cancel
-                </button>
-                <button
-                  z-button
-                  zSize="sm"
-                  type="submit"
-                  [zLoading]="loading()"
-                  [zDisabled]="!canSubmit()"
-                >
-                  Save
-                </button>
-              </div>
-            </form>
-          }
-        </div>
-      </div>
+          </form>
+        }
+      </app-modal>
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -262,6 +251,16 @@ export class AccountComponent {
     this.clearFields();
   }
 
+  /**
+   * Not while a change is in flight — between the PATCH and the new sign-in,
+   * the tab holds a dead token. Read here, at the key press: the frame's
+   * `dismissible` input only follows `loading` at the next render.
+   */
+  protected onEscape(): void {
+    if (this.loading()) return;
+    this.close();
+  }
+
   protected async submit(event: Event): Promise<void> {
     event.preventDefault();
     if (!this.canSubmit()) return;
@@ -281,15 +280,6 @@ export class AccountComponent {
     } finally {
       this.loading.set(false);
     }
-  }
-
-  // On the document rather than the host: the dialog is a modal overlay, and
-  // Escape has to reach it wherever the focus sits. Not while a change is in
-  // flight — between the PATCH and the new sign-in, the tab holds a dead token.
-  @HostListener('document:keydown.escape')
-  protected onEscape(): void {
-    if (!this.dialogOpen() || this.loading()) return;
-    this.close();
   }
 
   private clearFields(): void {

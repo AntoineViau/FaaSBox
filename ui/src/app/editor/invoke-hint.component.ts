@@ -2,13 +2,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  HostListener,
   input,
   signal,
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
+import { ModalComponent } from '@/dialog/modal.component';
 import { PageAccountsComponent } from '@/editor/page-accounts.component';
 
 import { ZardButtonComponent } from '@shared/components/button';
@@ -42,14 +42,19 @@ import { ZardIconComponent } from '@shared/components/icon';
  * this banner names. They show where a route is active, or where accounts
  * already exist — pages served or not, since the accounts are kept either way.
  *
- * The dialog is written here rather than in shared/: there is no shared dialog
- * component to reuse — the editor still falls back on the native confirm() —
- * and vendoring one for a single caller would be the larger commitment.
+ * The dialog is drawn in the shared frame (dialog/modal.component.ts), which
+ * carries the overlay and Escape; what it says stays here.
  */
 @Component({
   selector: 'app-invoke-hint',
   standalone: true,
-  imports: [PageAccountsComponent, RouterLink, ZardButtonComponent, ZardIconComponent],
+  imports: [
+    ModalComponent,
+    PageAccountsComponent,
+    RouterLink,
+    ZardButtonComponent,
+    ZardIconComponent,
+  ],
   template: `
     <div class="flex flex-col gap-0.5 border-b border-border px-4 py-1.5 text-xs">
       @if (runsScript()) {
@@ -104,45 +109,34 @@ import { ZardIconComponent } from '@shared/components/icon';
     </div>
 
     @if (dialogOpen()) {
-      <div
-        class="fixed inset-0 z-50 flex justify-center overflow-y-auto bg-black/50 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="invoke-hint-title"
-      >
-        <!-- Centred by its auto margins, so that taller than the screen it
-             starts at the top and the overlay scrolls. -->
-        <div
-          class="my-auto w-full max-w-2xl rounded-lg border border-border bg-background p-4 shadow-lg"
-        >
-          <div class="flex items-start justify-between gap-4">
-            <h2 id="invoke-hint-title" class="text-sm font-semibold">Invoke {{ name() }}</h2>
-            <button z-button zType="ghost" zSize="icon" class="h-7 w-7" (click)="close()">
-              <z-icon zType="x" class="h-4 w-4" />
-            </button>
-          </div>
-          <pre
-            class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/50 p-3 font-mono text-xs"
-            >{{ curlExample() }}</pre
-          >
-          <p class="mt-3 text-xs text-muted-foreground">
-            The function receives this call as an envelope on stdin:
-            <code class="font-mono">req.body</code> carries the payload as a string, and
-            <code class="font-mono">req.headers</code> the headers, lowercased —
-            <code class="font-mono">X-API-Key</code> excepted, since what authenticates the caller
-            is never forwarded.
-          </p>
-          <p class="mt-3 text-xs text-muted-foreground">
-            <code class="font-mono">fbx_your_key_here</code> is a placeholder: the value of a key is
-            only ever shown once, when it is created. Create one on the
-            <a routerLink="/keys" class="underline underline-offset-2 hover:text-foreground">API keys</a>
-            page.
-          </p>
-          <div class="mt-4 flex justify-end">
-            <button z-button zType="secondary" zSize="sm" (click)="close()">Close</button>
-          </div>
+      <app-modal titleId="invoke-hint-title" width="2xl" (dismiss)="close()">
+        <div class="flex items-start justify-between gap-4">
+          <h2 id="invoke-hint-title" class="text-sm font-semibold">Invoke {{ name() }}</h2>
+          <button z-button zType="ghost" zSize="icon" class="h-7 w-7" (click)="close()">
+            <z-icon zType="x" class="h-4 w-4" />
+          </button>
         </div>
-      </div>
+        <pre
+          class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/50 p-3 font-mono text-xs"
+          >{{ curlExample() }}</pre
+        >
+        <p class="mt-3 text-xs text-muted-foreground">
+          The function receives this call as an envelope on stdin:
+          <code class="font-mono">req.body</code> carries the payload as a string, and
+          <code class="font-mono">req.headers</code> the headers, lowercased —
+          <code class="font-mono">X-API-Key</code> excepted, since what authenticates the caller
+          is never forwarded.
+        </p>
+        <p class="mt-3 text-xs text-muted-foreground">
+          <code class="font-mono">fbx_your_key_here</code> is a placeholder: the value of a key is
+          only ever shown once, when it is created. Create one on the
+          <a routerLink="/keys" class="underline underline-offset-2 hover:text-foreground">API keys</a>
+          page.
+        </p>
+        <div class="mt-4 flex justify-end">
+          <button z-button zType="secondary" zSize="sm" (click)="close()">Close</button>
+        </div>
+      </app-modal>
     }
   `,
   styles: `
@@ -224,12 +218,5 @@ export class InvokeHintComponent {
 
   protected close(): void {
     this.dialogOpen.set(false);
-  }
-
-  // On the document rather than the host: the dialog is a modal overlay, and
-  // Escape has to reach it wherever the focus sits.
-  @HostListener('document:keydown.escape')
-  protected onEscape(): void {
-    this.close();
   }
 }

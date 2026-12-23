@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -10,6 +11,7 @@ import {
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+import { DialogService } from '@/dialog/dialog.service';
 import type { FaasboxTrigger } from '@/models/faasbox-trigger.model';
 import { TriggersService } from '@/editor/triggers.service';
 import { DEFAULT_SCHEDULE } from '@/editor/cron-presets';
@@ -112,6 +114,8 @@ import { ZardIconComponent } from '@shared/components/icon';
 })
 export class TriggersEditorComponent {
   private readonly triggersService = inject(TriggersService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
 
   /** What a trigger points at, and what the panel loads and writes on. */
   readonly functionId = input.required<string>();
@@ -316,10 +320,23 @@ export class TriggersEditorComponent {
       this.cancel(key);
       return;
     }
-    if (!confirm(`Delete the trigger "${label(row)}"? This cannot be undone.`)) return;
+    // Read before the question, and the answer only holds for it: the panel is
+    // hidden, not destroyed, when another function opens meanwhile, and a yes
+    // would delete, by its id, a trigger of the function left behind.
+    const functionId = this.functionId();
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Delete the trigger "${label(row)}"?`,
+      message: 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!confirmed || this.functionId() !== functionId) return;
     await this.write(key, async () => {
       await firstValueFrom(this.triggersService.delete(row.id));
-      this.rows.update((list) => list.filter((r) => r.key !== key));
+      // By its id as well: a write made elsewhere during the question re-reads
+      // the list, and the rows come back under new keys.
+      this.rows.update((list) => list.filter((r) => r.key !== key && r.id !== row.id));
       this.saved.update((map) => {
         const next = new Map(map);
         next.delete(row.id);

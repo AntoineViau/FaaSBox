@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, type OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  type OnInit,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 
@@ -12,6 +19,7 @@ import {
 } from '@/api-keys/function-scope.component';
 import { AccountComponent } from '@/auth/account.component';
 import { AuthService } from '@/auth/auth.service';
+import { DialogService } from '@/dialog/dialog.service';
 import { FunctionsService } from '@/editor/functions.service';
 import { DEMO_MODE_HINT, InstanceService } from '@/instance/instance.service';
 import type { FaasboxApiKey } from '@/models/faasbox-api-key.model';
@@ -171,6 +179,8 @@ function asRow(key: FaasboxApiKey): ApiKeyRow {
 export class ApiKeysComponent implements OnInit {
   private readonly apiKeysService = inject(ApiKeysService);
   private readonly authService = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
   private readonly functionsService = inject(FunctionsService);
   private readonly instance = inject(InstanceService);
 
@@ -255,7 +265,14 @@ export class ApiKeysComponent implements OnInit {
 
   protected async onDelete(key: ApiKeyRow): Promise<void> {
     if (this.demoMode()) return;
-    if (!confirm(`Delete API key "${key.name}"? Applications using it will stop working.`)) return;
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Delete API key "${key.name}"?`,
+      message: 'Applications using it will stop working.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!confirmed) return;
     this.errorMessage.set('');
     try {
       await firstValueFrom(this.apiKeysService.delete(key.id));

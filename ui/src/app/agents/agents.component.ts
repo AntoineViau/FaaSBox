@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   inject,
   type OnInit,
   signal,
@@ -15,6 +16,7 @@ import { AuthorizedAgentsComponent } from '@/agents/authorized-agents.component'
 import { SnippetListComponent } from '@/agents/snippet-list.component';
 import { AccountComponent } from '@/auth/account.component';
 import { AuthService } from '@/auth/auth.service';
+import { DialogService } from '@/dialog/dialog.service';
 import { InstanceService } from '@/instance/instance.service';
 import { type FaasboxOAuthGrant, grantClientName } from '@/models/faasbox-oauth-grant.model';
 import { ThemeToggleComponent } from '@/theme/theme-toggle.component';
@@ -250,6 +252,8 @@ import { ZardIconComponent } from '@shared/components/icon';
 export class AgentsComponent implements OnInit {
   private readonly agentsService = inject(AgentsService);
   private readonly authService = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
   private readonly instance = inject(InstanceService);
 
   /**
@@ -323,12 +327,14 @@ export class AgentsComponent implements OnInit {
 
   protected async onRevoke(grant: FaasboxOAuthGrant): Promise<void> {
     if (this.demoMode()) return;
-    const name = grantClientName(grant);
-    if (
-      !confirm(`Revoke "${name}"? It stops working on its next call and has to authorize again.`)
-    ) {
-      return;
-    }
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Revoke "${grantClientName(grant)}"?`,
+      message: 'It stops working on its next call and has to authorize again.',
+      confirmLabel: 'Revoke',
+      destructive: true,
+    });
+    if (!confirmed) return;
     this.errorMessage.set('');
     try {
       await firstValueFrom(this.agentsService.revoke(grant.id));

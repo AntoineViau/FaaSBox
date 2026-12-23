@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -10,6 +11,7 @@ import {
 } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+import { DialogService } from '@/dialog/dialog.service';
 import { FilePaneComponent } from '@/editor/file-pane.component';
 import { FilesService } from '@/editor/files.service';
 import { FilesListComponent } from '@/editor/files-list.component';
@@ -89,6 +91,8 @@ import type { FunctionFileEntry } from '@/models/function-file.model';
 })
 export class FilesTabComponent {
   private readonly filesService = inject(FilesService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
 
   /** What every request is keyed on: the directory on disk is named by it. */
   readonly functionId = input.required<string>();
@@ -214,8 +218,18 @@ export class FilesTabComponent {
   protected async remove(): Promise<void> {
     const name = this.selected();
     if (!name || this.demoMode() || !this.selectedWritable()) return;
-    if (!confirm(`Delete ${name}? This cannot be undone.`)) return;
+    // Read before the question, and the answer only holds for it: the panel is
+    // hidden, not destroyed, when another function opens meanwhile, and a yes
+    // would delete the file of the same name over there.
     const functionId = this.functionId();
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Delete "${name}"?`,
+      message: 'This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!confirmed || this.functionId() !== functionId) return;
     this.deleting.set(true);
     try {
       await firstValueFrom(this.filesService.remove(functionId, name));

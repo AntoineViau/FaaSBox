@@ -38,6 +38,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { AccountComponent } from '@/auth/account.component';
 import { AuthService } from '@/auth/auth.service';
+import { DialogService } from '@/dialog/dialog.service';
 import { TriggersService } from '@/editor/triggers.service';
 import { FunctionsStore } from '@/editor/functions.store';
 import { CodeEditorComponent } from '@/editor/code-editor.component';
@@ -512,6 +513,7 @@ export class EditorComponent implements OnInit {
   private readonly authService = inject(AuthService);
   private readonly triggersService = inject(TriggersService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
   private readonly instance = inject(InstanceService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -883,6 +885,11 @@ export class EditorComponent implements OnInit {
   /**
    * A function that is already gone asks nothing: its deletion was confirmed on
    * its own, and there is nothing left to go back to.
+   *
+   * The browser's own confirm dialog, on purpose, where every other question
+   * goes through DialogService: the route effect grants or refuses the switch
+   * in the same turn, so the answer has to be synchronous. The reload asks the
+   * same question, and keeps the same look.
    */
   private mayLeave(): boolean {
     const previous = this.appliedId();
@@ -1152,7 +1159,11 @@ export class EditorComponent implements OnInit {
     } catch (e) {
       // The reason lives in the response body: a name outside the naming rule
       // is refused there, and the message names both the name and the rule.
-      alert(`Failed to save: ${errorText(e)}`);
+      void this.dialog.alert({
+        owner: this.destroyRef,
+        title: 'Failed to save',
+        message: errorText(e),
+      });
     } finally {
       if (this.inFlight() === inFlight) this.inFlight.set(null);
     }
@@ -1201,34 +1212,61 @@ export class EditorComponent implements OnInit {
     void this.router.navigate(this.tabLink(id, DEFAULT_EDITOR_TAB));
   }
 
+  /**
+   * The name is asked in a dialog that shows the naming rule, and a name the
+   * server refuses is said under the field, which keeps what was typed: one
+   * wrong letter is fixed in place rather than typed all over again.
+   */
   protected async onCreateFunction(): Promise<void> {
     if (this.demoMode()) return;
-    const name = prompt('Function name:');
-    if (!name?.trim()) return;
-
-    try {
-      // The store does not select what it creates: opening it is a navigation
-      // like any other, so the URL follows and stays the only source of truth —
-      // on the script, like every other opening, which is also where the
-      // example the function is created with can be read.
-      const created = await this.store.createFunction(name.trim());
-      this.sidebarOpen.set(false);
-      void this.router.navigate(this.tabLink(created.id, DEFAULT_EDITOR_TAB));
-    } catch (e) {
-      alert(`Failed to create function: ${errorText(e)}`);
-    }
+    let createdId = '';
+    const name = await this.dialog.prompt({
+      owner: this.destroyRef,
+      title: 'New function',
+      label: 'Name',
+      hint: 'Letters, digits and hyphens, starting and ending with a letter or a digit. 64 characters at most.',
+      confirmLabel: 'Create',
+      submit: async (value) => {
+        try {
+          createdId = (await this.store.createFunction(value)).id;
+          return null;
+        } catch (e) {
+          return errorText(e);
+        }
+      },
+    });
+    if (name === null || !createdId) return;
+    // The store does not select what it creates: opening it is a navigation
+    // like any other, so the URL follows and stays the only source of truth —
+    // on the script, like every other opening, which is also where the
+    // example the function is created with can be read.
+    this.sidebarOpen.set(false);
+    void this.router.navigate(this.tabLink(createdId, DEFAULT_EDITOR_TAB));
   }
 
+  /** The question says what goes with the function: everything it holds, its folder included. */
   protected async onDeleteFunction(id: string): Promise<void> {
     if (this.demoMode()) return;
     const fn = this.store.sortedFunctions().find((f) => f.id === id);
     if (!fn) return;
-    if (!confirm(`Delete function "${fn.name}"?`)) return;
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Delete "${fn.name}"?`,
+      message:
+        'Its triggers, its execution history, its files — a site and a local database included — and the accounts of its page go with it. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     try {
       await this.store.deleteFunction(id);
     } catch (e) {
-      alert(`Failed to delete function: ${errorText(e)}`);
+      void this.dialog.alert({
+        owner: this.destroyRef,
+        title: 'Failed to delete',
+        message: errorText(e),
+      });
     }
   }
 

@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -9,6 +10,7 @@ import {
 } from '@angular/core';
 import { firstValueFrom, type Observable } from 'rxjs';
 
+import { DialogService } from '@/dialog/dialog.service';
 import { formatDate } from '@/editor/files-format';
 import { refusalMessage, SAVE_FAILED } from '@/editor/page-accounts-format';
 import { PageAccountsService } from '@/editor/page-accounts.service';
@@ -158,6 +160,8 @@ import { ZardInputDirective } from '@shared/components/input';
 })
 export class PageAccountsComponent {
   private readonly service = inject(PageAccountsService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
 
   readonly functionId = input.required<string>();
   /** An active route publishes the function: its page is, or will be, public. */
@@ -248,11 +252,21 @@ export class PageAccountsComponent {
 
   protected async remove(username: string): Promise<void> {
     if (this.demoMode()) return;
-    const question =
-      this.accounts().length === 1
-        ? `Delete ${username}? It is the last account: the page becomes open to anyone who has its address.`
-        : `Delete ${username}? They will no longer be able to open the page.`;
-    if (!confirm(question)) return;
+    // Read before the question, and the answer only holds for it: the section
+    // stays when another function opens meanwhile, and a yes would delete the
+    // account of the same name over there.
+    const functionId = this.functionId();
+    const confirmed = await this.dialog.confirm({
+      owner: this.destroyRef,
+      title: `Delete "${username}"?`,
+      message:
+        this.accounts().length === 1
+          ? 'It is the last account: the page becomes open to anyone who has its address.'
+          : 'They will no longer be able to open the page.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (!confirmed || this.functionId() !== functionId) return;
     await this.write(
       (id) => this.service.remove(id, username),
       'The account could not be deleted.',

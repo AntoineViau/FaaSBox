@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -11,6 +12,7 @@ import {
 import type { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
+import { DialogService } from '@/dialog/dialog.service';
 import { FilesService } from '@/editor/files.service';
 import {
   acceptsFiles,
@@ -119,6 +121,8 @@ import { ZardIconComponent } from '@shared/components/icon';
 })
 export class FilesToolbarComponent {
   private readonly filesService = inject(FilesService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly dialog = inject(DialogService);
 
   readonly functionId = input.required<string>();
   readonly functionName = input.required<string>();
@@ -167,18 +171,25 @@ export class FilesToolbarComponent {
     this.busy.set(true);
     try {
       // The folder on screen now: one entered during the upload is not its target.
-      await this.upload(file, joinPath(this.path(), file.name), false);
+      await this.upload(this.functionId(), file, joinPath(this.path(), file.name), false);
     } finally {
       this.busy.set(false);
     }
   }
 
   /**
-   * Sends a file to a path. An existing one comes back `exists`: the user is
-   * asked, and only a yes sends it again with overwrite.
+   * Sends a file to a path of a function. An existing one comes back `exists`:
+   * the user is asked, and only a yes sends it again with overwrite — to the
+   * same function, and only if it is still the one open: the bar is hidden, not
+   * destroyed, when another opens during the question, and a yes would
+   * overwrite the file of the same name over there.
    */
-  private async upload(file: File, path: string, overwrite: boolean): Promise<void> {
-    const functionId = this.functionId();
+  private async upload(
+    functionId: string,
+    file: File,
+    path: string,
+    overwrite: boolean,
+  ): Promise<void> {
     try {
       await firstValueFrom(this.filesService.upload(functionId, path, file, overwrite));
       if (this.functionId() === functionId) this.uploaded.emit(path);
@@ -186,7 +197,16 @@ export class FilesToolbarComponent {
       if (this.functionId() !== functionId) return;
       const refusal = (e as HttpErrorResponse)?.error as FunctionFileRefusal | null;
       if (!overwrite && refusal?.error === 'exists') {
-        if (confirm(`Replace ${path}?`)) await this.upload(file, path, true);
+        const confirmed = await this.dialog.confirm({
+          owner: this.destroyRef,
+          title: `Replace "${path}"?`,
+          message: 'A file with this name is already there. Replacing it cannot be undone.',
+          confirmLabel: 'Replace',
+          destructive: true,
+        });
+        if (confirmed && this.functionId() === functionId) {
+          await this.upload(functionId, file, path, true);
+        }
         return;
       }
       this.error.set(writeRefusalMessage(e, path, 'upload'));
