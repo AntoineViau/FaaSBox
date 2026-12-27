@@ -28,6 +28,7 @@ func TestParsePagesURL(t *testing.T) {
 	}{
 		{"http on a dev host", "http://pages.localhost:8080", "http://127.0.0.1:8080", "http://pages.localhost:8080", "pages.localhost:8080"},
 		{"https, trailing slash", "https://pages.example.com/", "https://faas.example.com", "https://pages.example.com", "pages.example.com"},
+		{"the longest name and port", "https://" + strings.Repeat("a", 253) + ":65535", "", "https://" + strings.Repeat("a", 253) + ":65535", strings.Repeat("a", 253) + ":65535"},
 		{"https default port removed", "https://pages.example.com:443", "", "https://pages.example.com", "pages.example.com"},
 		{"http default port removed", "http://pages.example.com:80", "", "http://pages.example.com", "pages.example.com"},
 		{"a port that is not the default kept", "https://pages.example.com:8443", "", "https://pages.example.com:8443", "pages.example.com:8443"},
@@ -60,6 +61,8 @@ func TestParsePagesURL(t *testing.T) {
 		{"carries a fragment", "https://pages.example.com#x", "", "fragment"},
 		{"carries credentials", "https://u:p@pages.example.com", "", "credentials"},
 		{"unknown scheme", "ftp://pages.example.com", "", "absolute"},
+		{"a host longer than a name and a port", "https://" + strings.Repeat("a", maxPagesHostLen+1), "", "hold in 259"},
+		{"a port padded past any port", "https://pages.example.com:" + strings.Repeat("0", maxPagesHostLen) + "443", "", "hold in 259"},
 		{"the editor's host", "https://faas.example.com", "https://faas.example.com", "host of their own"},
 		{"the editor's host, other casing", "https://FAAS.example.com", "https://faas.example.com/", "host of their own"},
 		{"the editor's host, default port spelled", "https://faas.example.com:443", "https://faas.example.com", "host of their own"},

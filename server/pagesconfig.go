@@ -24,6 +24,12 @@ type pagesConfig struct {
 	Host string
 }
 
+// maxPagesHostLen is the longest host a pages origin may carry: the 253
+// characters of a DNS name, and a port. Nothing longer can be reached, and the
+// origin is written into the instructions of the MCP server, which a client cuts
+// past a length: TestMCPInstructionsFitTheClientLimit measures them on this one.
+const maxPagesHostLen = 253 + len(":65535")
+
 // noPages is the configuration of an instance that serves no page.
 var noPages = pagesConfig{}
 
@@ -47,6 +53,10 @@ func parsePagesURL(raw, publicRaw string) (pagesConfig, error) {
 		return noPages, err
 	}
 	host := withoutDefaultPort(u)
+	if len(host) > maxPagesHostLen {
+		return noPages, fmt.Errorf("%s carries a host of %d characters; a name and its port hold in %d",
+			pagesURLEnv, len(host), maxPagesHostLen)
+	}
 
 	// Compared on the same normalisation, so https://x and https://x:443 are the
 	// one host they are. A FAASBOX_PUBLIC_URL that does not parse compares with

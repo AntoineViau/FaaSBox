@@ -159,7 +159,7 @@ func operatorParagraph(note string) string {
 // without naming a cause: an empty origin covers an absent variable and a
 // refused one alike, and only the startup line knows which.
 //
-// The origin is named once: nothing bounds its length when it is read, and it
+// The origin is named once: it can be as long as maxPagesHostLen allows, and it
 // counts against the limit the instructions have to fit.
 func pagesParagraph(pages pagesConfig) string {
 	if pages.Origin == "" {

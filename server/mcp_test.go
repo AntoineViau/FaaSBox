@@ -796,37 +796,49 @@ func TestMCPEndpointCarriesThePagesOrigin(t *testing.T) {
 }
 
 // TestMCPEndpointCarriesTheOperatorNote proves the note reaches a session, ahead
-// of the contract and set off from it by an empty line. The instance is named
-// too, so a name and a note swapped on the way — two strings side by side in
-// every signature — would show.
+// of the contract and set off from it by an empty line, and that without one the
+// contract opens the instructions, as if the variable did not exist. The instance
+// is named in both cases, so a name and a note swapped on the way — two strings
+// side by side in every signature — would show.
 func TestMCPEndpointCarriesTheOperatorNote(t *testing.T) {
 	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{` +
 		`"protocolVersion":"2025-06-18","capabilities":{},` +
 		`"clientInfo":{"name":"test","version":"0"}}}`
 
-	app, functionsDir, _ := manageApp(t)
-	s := tests.ApiScenario{
-		Name:   "initialize on an instance with a note",
-		Method: http.MethodPost,
-		URL:    "/mcp",
-		Body:   strings.NewReader(initialize),
-		Headers: map[string]string{
-			"Accept":       "application/json, text/event-stream",
-			"Content-Type": "application/json",
-			"X-API-Key":    createTestManageKey(t, app, "note-manager", nil, true),
-		},
-		ExpectedStatus: 200,
-		ExpectedContent: []string{
-			`"name":"faasbox-toto"`,
-			`"instructions":"Note from the operator of this instance: ` + testOperatorNote + `\n\nFaaSBox runs short`,
-		},
-		TestAppFactory:        func(t testing.TB) *tests.TestApp { return app },
-		DisableTestAppCleanup: true,
-		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-			registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "toto", testOperatorNote, noPages)
-		},
+	for _, tc := range []struct {
+		name    string
+		note    string
+		opening string
+		notWant []string
+	}{
+		{"with a note", testOperatorNote,
+			"Note from the operator of this instance: " + testOperatorNote + `\n\nFaaSBox runs short`, nil},
+		{"without a note", "", "FaaSBox runs short", []string{"Note from the operator"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, functionsDir, _ := manageApp(t)
+			s := tests.ApiScenario{
+				Name:   "initialize " + tc.name,
+				Method: http.MethodPost,
+				URL:    "/mcp",
+				Body:   strings.NewReader(initialize),
+				Headers: map[string]string{
+					"Accept":       "application/json, text/event-stream",
+					"Content-Type": "application/json",
+					"X-API-Key":    createTestManageKey(t, app, "note-manager", nil, true),
+				},
+				ExpectedStatus:        200,
+				ExpectedContent:       []string{`"name":"faasbox-toto"`, `"instructions":"` + tc.opening},
+				NotExpectedContent:    tc.notWant,
+				TestAppFactory:        func(t testing.TB) *tests.TestApp { return app },
+				DisableTestAppCleanup: true,
+				BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+					registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "toto", tc.note, noPages)
+				},
+			}
+			s.Test(t)
+		})
 	}
-	s.Test(t)
 }
 
 // TestMCPEndpointOAuth pins the endpoint on the other footing: the signpost that
@@ -1223,12 +1235,12 @@ func TestMCPInstructionsNameThePagesOrigin(t *testing.T) {
 // TestMCPInstructionsFitTheClientLimit covers the one thing no reader of the
 // text can see: past clientLimit the end is gone, and the end is where the sixth
 // point and the address of the pages are. Measured with the longest note an
-// operator can set and the longest origin a DNS name allows, which is what the
+// operator can set and the longest origin the server accepts, which is what the
 // room left by the contract is for: a sentence added to it takes the place of
 // another.
 func TestMCPInstructionsFitTheClientLimit(t *testing.T) {
 	note := strings.Repeat("a", maxOperatorNoteLen)
-	host := strings.Repeat("a", 253) + ":65535"
+	host := strings.Repeat("a", maxPagesHostLen)
 	for name, pages := range map[string]pagesConfig{
 		"with pages":    {Origin: "https://" + host, Host: host},
 		"without pages": noPages,
