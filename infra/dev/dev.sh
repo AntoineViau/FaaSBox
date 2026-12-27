@@ -26,8 +26,10 @@ elif [ -s "$DEV_KEY_FILE" ]; then
 else
     echo "🔑 Generating a development FAASBOX_ENCRYPTION_KEY..."
     mkdir -p "$(dirname "$DEV_KEY_FILE")"
-    # openssl rand -hex 32
-    export FAASBOX_ENCRYPTION_KEY=4966dd3de23c98e13aa7907e00cb4c46b795ba1bd52e4602445308add9002b9d
+    # Assigned, then exported: "export X=$(...)" would hide a missing openssl
+    # from set -e, and store an empty key.
+    FAASBOX_ENCRYPTION_KEY=$(openssl rand -hex 32)
+    export FAASBOX_ENCRYPTION_KEY
     (umask 077 && printf '%s' "$FAASBOX_ENCRYPTION_KEY" > "$DEV_KEY_FILE")
     echo "Stored in $DEV_KEY_FILE — it is gitignored, and reused by the next run."
 fi
