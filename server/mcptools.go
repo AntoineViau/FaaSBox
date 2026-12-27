@@ -45,6 +45,10 @@ import (
 //     execution history go with the record. A description that omits it leaves an
 //     agent calling it to "tidy up".
 //
+// create_function and update_function both close on routeContract
+// (agentcontract.go), what a "route" trigger publishes. In both, because an
+// agent publishing a function that already exists may load the second alone.
+//
 // Past the 300-line guideline, deliberately, and on the criterion manageops.go
 // already applies: what is here is one responsibility — the inventory of what an
 // agent may do with a function — and the reader wants that inventory in one
@@ -58,7 +62,7 @@ import (
 // infer as a base64 string, and every field carries the sentence the agent reads
 // next to it.
 type mcpTrigger struct {
-	Name     string `json:"name" jsonschema:"a label for this trigger"`
+	Name     string `json:"name" jsonschema:"a label for this trigger; a scheduled or startup run reads it as triggerName in its envelope, which tells two schedules of one function apart"`
 	Schedule string `json:"schedule" jsonschema:"cron expression, five fields: minute hour day-of-month month day-of-week; leave it empty on a startup or route trigger"`
 	Payload  any    `json:"payload,omitempty" jsonschema:"the JSON handed to the function at each firing; it reaches the function as the body field of the envelope on stdin, as a string"`
 	Active   *bool  `json:"active,omitempty" jsonschema:"whether the trigger fires; defaults to true when omitted"`
@@ -175,7 +179,8 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 			"It is documentation, not a vault: everyone who can read the function reads its sample, so put the shape of a signed request there and never a live secret. Real values belong in plainEnv. " +
 			"The dependencies declared in packageJson install in the background: the depsStatus returned is not the end of the install. " +
 			"A site that runs no code is declared with scriptDisabled set to true, and needs no script: it serves the files of its public/ folder. Without it, an empty script is refused. " +
-			"Fails with a conflict if another function already carries the name, and a key whose scope names precise functions cannot create at all.",
+			"Fails with a conflict if another function already carries the name, and a key whose scope names precise functions cannot create at all.\n\n" +
+			routeContract,
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpCreateArgs) (*mcp.CallToolResult, any, error) {
 		// A payload that will not serialise is the caller's own data, not a
 		// failure of the operation: it never reaches classifyManageFailure and
@@ -207,7 +212,8 @@ func addMCPTools(s *mcp.Server, app core.App, functionsDir string, allowed []str
 			"Sending plainEnv as an empty object deletes every secret of the function, and sending triggers as an empty list deletes every trigger — both are what an explicit empty value means here. " +
 			"The sample call — sampleBody and sampleHeaders — is the request the editor's Runner replays; keep it in step with a script whose expected call you changed. It is readable by everyone who can read the function, so it carries the shape of a request, never a live secret. " +
 			"scriptDisabled set to true turns the function into a site serving only its public/ folder and keeps the script stored; set back to false, that script runs again. An empty script is refused while the script is enabled. " +
-			"This never renames: the function keeps the name it has.",
+			"This never renames: the function keeps the name it has.\n\n" +
+			routeContract,
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true},
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpUpdateArgs) (*mcp.CallToolResult, any, error) {
 		// Read before writing: this is the guardrail. The replacement the API

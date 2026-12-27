@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 // contractMarkers pins the six points of the writing contract, plus the two the
@@ -26,7 +27,6 @@ var contractMarkers = []string{
 	"day-of-week",    // cron expression
 	"startup",        // the second kind of trigger
 	"/f/{idOrName}",  // the third, which publishes the function
-	"bodyEncoding",   // and the envelope its answer takes, bytes included
 	"public/",        // and the folder of files it publishes with it
 	"signed in with", // and who signed in to its page
 	"1439",           // and the bound on its delay
@@ -35,32 +35,66 @@ var contractMarkers = []string{
 	"do not patch",   // a write replaces
 }
 
-// TestWritingContractNamesNoTransport covers what makes the contract shareable:
-// nothing in it speaks of a tool, a route or a sentence only one reader can act
-// on. An agent reading the guide was told "an invocation you ask for" carries
+// clientLimit is where Claude Code cuts the instructions of an MCP server, and
+// the description of a tool it loads upfront, unless its user raised it:
+// https://code.claude.com/docs/en/mcp. All the agent sees of the rest is a mark
+// saying there was one.
+const clientLimit = 4096
+
+// clientLength counts a text the way that client does, in UTF-16 units.
+func clientLength(s string) int {
+	return len(utf16.Encode([]rune(s)))
+}
+
+// TestWritingContractNamesNoTransport covers what makes the contract shareable,
+// in both of its texts: nothing in them speaks of a tool, a route or a sentence
+// only one reader can act on. An agent reading the guide was told "an invocation you ask for" carries
 // the MCP envelope, which its own POST /invoke does not produce.
 //
-// PUT alone is not banned: point 5 names the methods a visitor calls a public
-// page with, PUT among them. What is banned is PUT as the agent's own verb, in
-// the phrasings the guide's sixth point gives it.
+// PUT alone is not banned: routeContract names the methods a visitor calls a
+// public page with, PUT among them. What is banned is PUT as the agent's own
+// verb, in the phrasings the guide's sixth point gives it.
 func TestWritingContractNamesNoTransport(t *testing.T) {
-	for _, phrase := range []string{"These tools", "update_function", "invoke_function", "PUT replaces", "PUT the whole", "you ask for"} {
-		if strings.Contains(writingContract, phrase) {
-			t.Errorf("the shared contract says %q, which belongs to one transport", phrase)
+	for name, text := range map[string]string{"writingContract": writingContract, "routeContract": routeContract} {
+		for _, phrase := range []string{"These tools", "update_function", "invoke_function", "PUT replaces", "PUT the whole", "you ask for"} {
+			if strings.Contains(text, phrase) {
+				t.Errorf("%s says %q, which belongs to one transport", name, phrase)
+			}
 		}
 	}
 }
 
-// TestWritingContractSaysWhatARoutePublishes covers the sentences an agent
+// TestWritingContractPointsAtTheRouteContract covers what is left of a route in
+// point 5: enough not to publish by accident, to know a bare result is refused
+// there, and to find the rest by the words it opens on.
+func TestWritingContractPointsAtTheRouteContract(t *testing.T) {
+	contract := strings.Join(strings.Fields(writingContract), " ")
+	point := contract[strings.Index(contract, " 5. "):]
+	for _, want := range []string{
+		"anyone, without a key",
+		"every file of its public/ folder",
+		"only when the user asked for a public endpoint",
+		`follow "What a route publishes"`,
+		"stdout must then be a response envelope, or the caller gets a 502",
+	} {
+		if !strings.Contains(point, want) {
+			t.Errorf("point 5 does not say %q", want)
+		}
+	}
+	if !strings.HasPrefix(routeContract, "What a route publishes.") {
+		t.Error("the route contract does not open on the words point 5 sends the agent to")
+	}
+}
+
+// TestRouteContractSaysWhatARoutePublishes covers the sentences an agent
 // cannot guess: the methods that reach a published function and the one that
 // never does, the envelope its answer takes — bytes that are not text included —
 // the folder goes out with the function, a site is declared by disabling the
 // script and then takes no write, its index.html takes the script's readers,
 // all of it is public, and a link starting with "/" leaves the site — which is
 // what a site generator writes by default.
-func TestWritingContractSaysWhatARoutePublishes(t *testing.T) {
-	contract := strings.Join(strings.Fields(writingContract), " ")
-	point := contract[strings.Index(contract, " 5. "):]
+func TestRouteContractSaysWhatARoutePublishes(t *testing.T) {
+	contract := strings.Join(strings.Fields(routeContract), " ")
 	for _, want := range []string{
 		"GET, HEAD, POST, PUT, PATCH or DELETE",
 		"OPTIONS never reaches it",
@@ -78,8 +112,8 @@ func TestWritingContractSaysWhatARoutePublishes(t *testing.T) {
 		"never put a secret",
 		"Link between files with relative paths",
 	} {
-		if !strings.Contains(point, want) {
-			t.Errorf("point 5 does not say %q", want)
+		if !strings.Contains(contract, want) {
+			t.Errorf("the route contract does not say %q", want)
 		}
 	}
 }

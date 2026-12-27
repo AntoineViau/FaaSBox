@@ -75,6 +75,10 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				}
 			}
 
+			if !strings.Contains(body, routeContract) {
+				t.Error("the guide does not carry what a route publishes")
+			}
+
 			for _, want := range []string{
 				// how to call
 				"X-API-Key", "canManage", "relative to the origin you fetched this file from",
@@ -107,6 +111,8 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 				// and what a log entry carries, the shape a cut envelope comes back in
 				`"durationMs"`, `"truncated" says so`, "an escaped string once it was cut",
 				`null on an entry whose "status" is "missed"`,
+				// what a function wired on two schedules reads to know which one ran
+				`"triggerName" in the envelope`,
 				// the traps, said since nothing applies them in code here
 				"PUT the whole object back",
 				`"plainEnv" sent as an empty object deletes`,

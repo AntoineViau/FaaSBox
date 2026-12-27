@@ -55,6 +55,11 @@ type mcpFileDeleteArgs struct {
 }
 
 // addMCPFileTools registers the four file tools, with the scope of the request.
+//
+// write_function_file says again three rules routeContract carries (relative
+// links, what public/index.html takes from the script, names starting with a
+// dot): an agent adding a file to a function already published may load no other
+// tool, and those rules are broken by writing a file, not by setting a trigger.
 func addMCPFileTools(s *mcp.Server, app core.App, functionsDir string, allowed []string) {
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	destructive := true
@@ -97,7 +102,10 @@ func addMCPFileTools(s *mcp.Server, app core.App, functionsDir string, allowed [
 			"SQLite database — it is for the function to read from import.meta.dir (its working directory is the root of "+
 			"all functions, not its own folder). Under public/, with the folders you need, it is a file of a site: "+
 			"anyone can read it as soon as the function has an active \"route\" trigger, so never put a secret, a "+
-			"database or a source file there. The file lives on this instance's disk only: it is not in the "+
+			"database or a source file there. Link between the files of a site with relative paths: a path starting "+
+			"with \"/\" leaves the site. public/index.html takes GET and HEAD from the function's script: do not add it "+
+			"to a function whose script must answer a GET, such as an OAuth callback. Under public/, names starting "+
+			"with a dot are not served. The file lives on this instance's disk only: it is not in the "+
 			"database, nothing backs it up, and a host whose disk does not survive a redeployment loses it. "+
 			"Up to %d bytes once decoded; over MCP the request itself is capped at 32 MB, so base64 content stops "+
 			"around 24 MB — a larger file goes over HTTP with an API key "+

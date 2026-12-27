@@ -198,6 +198,8 @@ func TestMCPFileTools(t *testing.T) {
 		for _, want := range []string{
 			"root", "import.meta.dir", "disk only", "nothing backs it up",
 			"anyone can read it", "never put a secret",
+			// what writing a file of a site breaks, on a function already published
+			"relative paths", "takes GET and HEAD from the function's script", "OAuth callback", "starting with a dot are not served",
 			"24 MB", "over HTTP", "ask the user before replacing", "index.ts", "node_modules",
 		} {
 			if !strings.Contains(descriptions["write_function_file"], want) {

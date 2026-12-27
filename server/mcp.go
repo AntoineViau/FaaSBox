@@ -170,6 +170,10 @@ func newMCPServer(app core.App, functionsDir string, allowed []string, cache *mc
 // mcpInstructionsFor is what a session receives at initialization, before the
 // first tool is called: the writing contract (agentcontract.go), the sixth point
 // as it holds over MCP, then where this instance serves its public pages.
+//
+// All of it has to fit the 4,096 characters Claude Code keeps, which is why what
+// a route publishes is not here but in the description of the two tools that
+// write one (routeContract, mcptools.go).
 func mcpInstructionsFor(pages pagesConfig) string {
 	return writingContract + "\n\n" + mcpWritesReplace + "\n\n" + pagesParagraph(pages)
 }
@@ -179,8 +183,7 @@ func mcpInstructionsFor(pages pagesConfig) string {
 // update_function reads the function first and merges, so what an agent leaves
 // out survives; what it still has to be told is that an explicit empty value is
 // an instruction, and that plainEnv sent empty is the one that cannot be undone.
-const mcpWritesReplace = `6. Writes replace, they do not patch. update_function reads the function first
-   and merges what you send onto what is stored, so a field you leave out is
-   preserved — but a field you send as an empty string does clear it, and
-   "plainEnv" sent as an empty object deletes every secret of the function.
-   Leave "plainEnv" out unless you mean to rewrite the whole set.`
+const mcpWritesReplace = `6. Writes replace, they do not patch. update_function merges for you: a field you
+   leave out is preserved, a field sent as an empty string is cleared, and
+   "plainEnv" sent as an empty object deletes every secret of the function. Leave
+   it out unless you mean to rewrite the whole set.`

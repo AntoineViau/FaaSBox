@@ -44,7 +44,7 @@ func llmsTxtHandler(instanceName string, pages pagesConfig) func(*core.RequestEv
 
 // llmsTxt composes the guide: the title the MCP server announces, the summary,
 // the HTTP API, the writing contract with its sixth point as it holds over
-// HTTP, and where this instance serves its public pages.
+// HTTP, what a route publishes, and where this instance serves its public pages.
 func llmsTxt(instanceName string, pages pagesConfig) string {
 	_, title := mcpIdentity(instanceName)
 	return "# " + title + "\n\n" +
@@ -52,6 +52,7 @@ func llmsTxt(instanceName string, pages pagesConfig) string {
 		llmsHTTPAPI + "\n\n" +
 		"## Writing a function\n\n" +
 		writingContract + "\n\n" + httpWritesReplace + "\n\n" +
+		routeContract + "\n\n" +
 		"## Public pages\n\n" +
 		pagesParagraph(pages) + "\n"
 }
@@ -143,7 +144,9 @@ not reach that function.
 - "plainEnv" becomes the function's environment (process.env). It is written
   and never read back: GET does not return it. Real secrets go there. Like
   "triggers", it is the complete set, not a patch: see point 6 below.
-- "triggers" is the complete set, not a patch. "kind" left out reads as "cron".
+- "triggers" is the complete set, not a patch. A cron or startup run reads the
+  "name" of its trigger as "triggerName" in the envelope, which tells two
+  schedules of one function apart. "kind" left out reads as "cron".
   A "cron" trigger needs a "schedule"; a "startup" or "route" trigger must
   carry none, and a function has one "route" at most. A "payload" reaches a
   cron or startup run as the envelope's "body", as a string.

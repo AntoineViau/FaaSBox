@@ -153,6 +153,19 @@ func TestMCPServerAdvertises(t *testing.T) {
 			t.Errorf("create_function description does not say what the sample is, nor what not to put in it: %q", d)
 		}
 
+		// What a route publishes, on the two tools that write one: the
+		// instructions only name it, and nothing else an agent reads says it.
+		for _, name := range []string{"create_function", "update_function"} {
+			if !strings.Contains(got[name].Description, routeContract) {
+				t.Errorf("%s description does not carry what a route publishes", name)
+			}
+		}
+		for name, tool := range got {
+			if n := clientLength(tool.Description); n > clientLimit {
+				t.Errorf("%s description is %d characters long, a client cuts it at %d", name, n, clientLimit)
+			}
+		}
+
 		// A trigger field an agent cannot see in the schema is a trigger it will
 		// never propose. Read off the marshalled schema rather than the struct:
 		// what is under test is what reaches the other end.
@@ -160,7 +173,7 @@ func TestMCPServerAdvertises(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, marker := range []string{"kind", "every file of its public/ folder", "startupDelayMinutes", "1439", "timezone", "sampleBody", "sampleHeaders"} {
+		for _, marker := range []string{"kind", "tells two schedules of one function apart", "every file of its public/ folder", "startupDelayMinutes", "1439", "timezone", "sampleBody", "sampleHeaders"} {
 			if !strings.Contains(string(schema), marker) {
 				t.Errorf("the create_function schema does not carry %q", marker)
 			}
@@ -1170,5 +1183,25 @@ func TestMCPInstructionsNameThePagesOrigin(t *testing.T) {
 	without := mcpInstructionsFor(noPages)
 	if !strings.Contains(without, "serves no public page") || strings.Contains(without, "/f/{idOrName},") {
 		t.Errorf("the instructions of an instance without pages do not say so:\n%s", without)
+	}
+}
+
+// TestMCPInstructionsFitTheClientLimit covers the one thing no reader of the
+// text can see: past clientLimit the end is gone, and the end is where the sixth
+// point and the address of the pages are. Measured on the longest origin a DNS
+// name allows, and held below the limit rather than at it: the room left is a
+// margin, not space for the contract to grow into.
+func TestMCPInstructionsFitTheClientLimit(t *testing.T) {
+	const budget = 3750
+
+	host := strings.Repeat("a", 253) + ":65535"
+	for name, pages := range map[string]pagesConfig{
+		"with pages":    {Origin: "https://" + host, Host: host},
+		"without pages": noPages,
+	} {
+		if n := clientLength(mcpInstructionsFor(pages)); n > budget {
+			t.Errorf("%s, the instructions are %d characters long, want %d at most: a client cuts them at %d",
+				name, n, budget, clientLimit)
+		}
 	}
 }
