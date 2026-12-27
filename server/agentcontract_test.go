@@ -3,7 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-	"unicode/utf16"
 )
 
 // contractMarkers pins the six points of the writing contract, plus the two the
@@ -41,10 +40,9 @@ var contractMarkers = []string{
 // saying there was one.
 const clientLimit = 4096
 
-// clientLength counts a text the way that client does, in UTF-16 units.
-func clientLength(s string) int {
-	return len(utf16.Encode([]rune(s)))
-}
+// testOperatorNote is the note the tests of its two readers serve: a sentence
+// and an address, which is what the variable is for.
+const testOperatorNote = "House rules for this instance are at https://example.com/rules.txt: read them first."
 
 // TestWritingContractNamesNoTransport covers what makes the contract shareable,
 // in both of its texts: nothing in them speaks of a tool, a route or a sentence
@@ -115,6 +113,19 @@ func TestRouteContractSaysWhatARoutePublishes(t *testing.T) {
 		if !strings.Contains(contract, want) {
 			t.Errorf("the route contract does not say %q", want)
 		}
+	}
+}
+
+// TestOperatorParagraph covers the opening both readers put ahead of the
+// contract: announced as the operator's, closed by an empty line, and absent —
+// not empty — when there is no note.
+func TestOperatorParagraph(t *testing.T) {
+	want := "Note from the operator of this instance: " + testOperatorNote + "\n\n"
+	if got := operatorParagraph(testOperatorNote); got != want {
+		t.Errorf("operatorParagraph() = %q, want %q", got, want)
+	}
+	if got := operatorParagraph(""); got != "" {
+		t.Errorf("operatorParagraph(\"\") = %q, want nothing", got)
 	}
 }
 

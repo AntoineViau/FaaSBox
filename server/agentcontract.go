@@ -1,5 +1,7 @@
 package main
 
+import "unicode/utf16"
+
 // This file holds what an agent is taught about writing a FaaSBox function,
 // whatever way it reaches the instance. Two readers compose it: the MCP server,
 // which hands it to a session at initialization (mcpInstructionsFor, mcp.go),
@@ -29,6 +31,16 @@ package main
 // under a limit of its own, and the guide, which nothing cuts, prints it after
 // the contract. A sentence added to writingContract takes the place of another:
 // TestMCPInstructionsFitTheClientLimit counts them.
+//
+// Two paragraphs sit around the contract and are not points of it, because they
+// are facts about this server: what its operator wants an agent to know
+// (operatorParagraph), and where its public pages are (pagesParagraph).
+
+// clientLength counts a text the way Claude Code does when it cuts one, in
+// UTF-16 units.
+func clientLength(s string) int {
+	return len(utf16.Encode([]rune(s)))
+}
 
 // writingContract is the opening paragraph and the first five points, and
 // nothing that names a transport: no tool, no route, no verb of the agent's own
@@ -121,6 +133,19 @@ answer 404: such a site takes no write. Everything under public/ is readable by
 anyone: never put a secret, a database or a source file there. Link between files
 with relative paths — a path starting with "/" leaves the site. Names starting
 with a dot are not served, and a path that names no file is a 404, never a run.`
+
+// operatorParagraph is what the operator of this instance wants an agent to
+// know, announced as theirs so it is not read as a rule of the contract. Without
+// a note there is no paragraph, not even an empty one.
+//
+// Both readers put it ahead of the contract, so it is read before the first
+// call. operatorNoteFromEnv guarantees the note holds on its line.
+func operatorParagraph(note string) string {
+	if note == "" {
+		return ""
+	}
+	return "Note from the operator of this instance: " + note + "\n\n"
+}
 
 // pagesParagraph is where this instance serves its public pages, which both
 // readers close on.

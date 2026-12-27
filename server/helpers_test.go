@@ -348,21 +348,21 @@ func executionLogsOf(t testing.TB, app core.App, functionName string) []*core.Re
 // on an instance where FAASBOX_PUBLIC_URL is not set: no OAuth, so /mcp answers
 // to an API key and to nothing else.
 func registerFaaSRoutes(app *tests.TestApp, e *core.ServeEvent, functionsDir string) {
-	registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "", noPages)
+	registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "", "", noPages)
 }
 
 // registerFaaSRoutesFor is registerFaaSRoutes with the OAuth footing, the
-// instance name and the pages chosen — the first the way main.go hands it to
-// the /mcp group alone, the other two the way it hands them to /mcp and to the
-// guide at /llms.txt.
-func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir string, oauth oauthConfig, instanceName string, pages pagesConfig) {
+// instance name, the operator's note and the pages chosen — the first the way
+// main.go hands it to the /mcp group alone, the other three the way it hands
+// them to /mcp and to the guide at /llms.txt.
+func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir string, oauth oauthConfig, instanceName, operatorNote string, pages pagesConfig) {
 	// Health check (public)
 	e.Router.GET("/health", func(re *core.RequestEvent) error {
 		return re.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
 	// The guide an agent reads with nothing but a key (public)
-	e.Router.GET("/llms.txt", llmsTxtHandler(instanceName, pages))
+	e.Router.GET("/llms.txt", llmsTxtHandler(instanceName, operatorNote, pages))
 
 	// Routes protected by API key
 	faas := e.Router.Group("")
@@ -403,7 +403,7 @@ func registerFaaSRoutesFor(app *tests.TestApp, e *core.ServeEvent, functionsDir 
 	mcpRoutes.Bind(requireAPIKey(e.App, oauth))
 	mcpRoutes.Bind(requireManageKey())
 	mcpRoutes.Bind(exposeKeyScope())
-	mcpServe := apis.WrapStdHandler(mcpHandler(e.App, functionsDir, instanceName, pages))
+	mcpServe := apis.WrapStdHandler(mcpHandler(e.App, functionsDir, instanceName, operatorNote, pages))
 	mcpRoutes.POST("", mcpServe)
 	mcpRoutes.GET("", mcpServe)
 

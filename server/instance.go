@@ -1,17 +1,21 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pocketbase/pocketbase/core"
 )
 
 // This file owns what an instance publishes about itself: the name it carries,
-// where its public pages are served, and the one public route that says what it
-// is.
+// where its public pages are served, the one public route that says what it is,
+// and the note its operator addresses to agents.
 //
 // The name and the demo flag are two independent facets — one is a label, the
 // other decides whether every write route is reachable — so the mode and its
@@ -56,6 +60,60 @@ func instanceNameFromEnv() string {
 		return ""
 	}
 	return s
+}
+
+// The variable that carries the operator's note to agents. Optional: absent, an
+// agent is told nothing beyond FaaSBox itself. "Operator" and not "host": the
+// host is already the HTTP one everywhere in this code.
+const operatorNoteEnv = "FAASBOX_OPERATOR_NOTE"
+
+// The cap is what is left of clientLimit once the contract, the sixth point and
+// the longest pages origin are in: TestMCPInstructionsFitTheClientLimit adds
+// them up. Raising it is paid for in sentences of the contract.
+const maxOperatorNoteLen = 300
+
+// operatorNoteFromEnv reads the note once, on instanceNameFromEnv's policy: a
+// refused value leaves the instance without a note, says so, and never stops the
+// server.
+//
+// It is refused whole, never cut nor trimmed: what an operator puts here is
+// likely to hold an address, and half an address is worse than none.
+//
+// Unlike the name, the value stays out of the log line. It can be long, and what
+// was refused may be a secret pasted in the wrong place.
+func operatorNoteFromEnv() string {
+	s := os.Getenv(operatorNoteEnv)
+	if s == "" {
+		return ""
+	}
+	if reason := operatorNoteRefusal(s); reason != "" {
+		log.Printf("faasbox: invalid %s: %s (%d characters), this instance carries no operator note",
+			operatorNoteEnv, reason, clientLength(s))
+		return ""
+	}
+	return s
+}
+
+// operatorNoteRefusal says why a note cannot be served, or "" when it can.
+//
+// The note has to hold on one line: that is what keeps it from opening a
+// Markdown heading, or a seventh point of the contract. IsGraphic refuses the
+// line breaks with the tabs, the control characters and the invisible ones — a
+// text an operator cannot see in their own note is not one to hand to an agent.
+// Encoding is weighed first, because ranging over a broken string yields
+// U+FFFD, which is graphic.
+func operatorNoteRefusal(s string) string {
+	switch {
+	case !utf8.ValidString(s):
+		return "it is not valid UTF-8"
+	case clientLength(s) > maxOperatorNoteLen:
+		return fmt.Sprintf("it is longer than %d characters", maxOperatorNoteLen)
+	case strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsGraphic(r) }):
+		return "it carries a line break, a tab, or a control or invisible character"
+	case strings.TrimSpace(s) == "":
+		return "it holds nothing but spaces"
+	}
+	return ""
 }
 
 // instanceHandler publishes what this instance is, without authentication, in

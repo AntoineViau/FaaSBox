@@ -109,10 +109,11 @@ func keyScopeFromContext(ctx context.Context) ([]string, error) {
 // The schema cache is what makes that affordable: without it every request would
 // pay the reflection pass that infers every input schema. The SDK ships it
 // for this exact deployment shape.
-func mcpHandler(app core.App, functionsDir, instanceName string, pages pagesConfig) http.Handler {
+func mcpHandler(app core.App, functionsDir, instanceName, operatorNote string, pages pagesConfig) http.Handler {
 	cache := &mcp.SchemaCache{}
-	// Composed once: the pages origin is read at startup and does not move.
-	instructions := mcpInstructionsFor(pages)
+	// Composed once: the operator's note and the pages origin are read at
+	// startup and do not move.
+	instructions := mcpInstructionsFor(operatorNote, pages)
 
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		allowed, err := keyScopeFromContext(r.Context())
@@ -168,14 +169,15 @@ func newMCPServer(app core.App, functionsDir string, allowed []string, cache *mc
 }
 
 // mcpInstructionsFor is what a session receives at initialization, before the
-// first tool is called: the writing contract (agentcontract.go), the sixth point
-// as it holds over MCP, then where this instance serves its public pages.
+// first tool is called: the note of the operator when there is one, the writing
+// contract (agentcontract.go), the sixth point as it holds over MCP, then where
+// this instance serves its public pages.
 //
 // All of it has to fit the 4,096 characters Claude Code keeps, which is why what
 // a route publishes is not here but in the description of the two tools that
 // write one (routeContract, mcptools.go).
-func mcpInstructionsFor(pages pagesConfig) string {
-	return writingContract + "\n\n" + mcpWritesReplace + "\n\n" + pagesParagraph(pages)
+func mcpInstructionsFor(operatorNote string, pages pagesConfig) string {
+	return operatorParagraph(operatorNote) + writingContract + "\n\n" + mcpWritesReplace + "\n\n" + pagesParagraph(pages)
 }
 
 // mcpWritesReplace is the sixth point of the contract on this transport.

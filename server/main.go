@@ -41,6 +41,12 @@ func main() {
 	// — a label is not worth refusing to start over.
 	instanceName := instanceNameFromEnv()
 
+	// What the operator of this instance wants an agent to know, read once here
+	// too and handed to the two texts an agent reads: the instructions of the
+	// MCP server and the guide at /llms.txt. A refused value leaves it empty and
+	// says so in the log, without printing it.
+	operatorNote := operatorNoteFromEnv()
+
 	app := pocketbase.New()
 
 	var functionsDir string
@@ -208,10 +214,10 @@ func main() {
 			e.Router.GET("/api/faasbox/instance", instanceHandler(demo, instanceName, pages))
 
 			// The guide an agent reads when all it holds is a key (public,
-			// both modes): the writing contract and the HTTP API, closing on
-			// where the public pages are. The pages host never serves it — the
-			// gate above leaves nothing but /f/ there.
-			e.Router.GET("/llms.txt", llmsTxtHandler(instanceName, pages))
+			// both modes): the operator's note, the writing contract and the
+			// HTTP API, closing on where the public pages are. The pages host
+			// never serves it — the gate above leaves nothing but /f/ there.
+			e.Router.GET("/llms.txt", llmsTxtHandler(instanceName, operatorNote, pages))
 
 			// Routes protected by API key
 			faas := e.Router.Group("")
@@ -277,7 +283,7 @@ func main() {
 			mcpRoutes.Bind(requireAPIKey(e.App, oauth))
 			mcpRoutes.Bind(requireManageKey())
 			mcpRoutes.Bind(exposeKeyScope())
-			mcpServe := apis.WrapStdHandler(mcpHandler(e.App, functionsDir, instanceName, pages))
+			mcpServe := apis.WrapStdHandler(mcpHandler(e.App, functionsDir, instanceName, operatorNote, pages))
 			mcpRoutes.POST("", mcpServe)
 			mcpRoutes.GET("", mcpServe)
 

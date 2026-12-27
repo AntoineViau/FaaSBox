@@ -35,20 +35,25 @@ import (
 // llmsTxtHandler answers GET /llms.txt. The guide is composed once, when the
 // route is mounted: everything it depends on is read at startup and does not
 // move.
-func llmsTxtHandler(instanceName string, pages pagesConfig) func(*core.RequestEvent) error {
-	body := llmsTxt(instanceName, pages)
+func llmsTxtHandler(instanceName, operatorNote string, pages pagesConfig) func(*core.RequestEvent) error {
+	body := llmsTxt(instanceName, operatorNote, pages)
 	return func(re *core.RequestEvent) error {
 		return re.String(http.StatusOK, body)
 	}
 }
 
 // llmsTxt composes the guide: the title the MCP server announces, the summary,
-// the HTTP API, the writing contract with its sixth point as it holds over
-// HTTP, what a route publishes, and where this instance serves its public pages.
-func llmsTxt(instanceName string, pages pagesConfig) string {
+// the note of the operator when there is one, the HTTP API, the writing contract
+// with its sixth point as it holds over HTTP, what a route publishes, and where
+// this instance serves its public pages.
+//
+// The note comes right after the summary because the llms.txt proposal wants the
+// title, then the quote, ahead of anything else.
+func llmsTxt(instanceName, operatorNote string, pages pagesConfig) string {
 	_, title := mcpIdentity(instanceName)
 	return "# " + title + "\n\n" +
 		llmsSummary + "\n\n" +
+		operatorParagraph(operatorNote) +
 		llmsHTTPAPI + "\n\n" +
 		"## Writing a function\n\n" +
 		writingContract + "\n\n" + httpWritesReplace + "\n\n" +

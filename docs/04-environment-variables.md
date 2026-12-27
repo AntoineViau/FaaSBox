@@ -95,6 +95,7 @@ These environment variables configure the FaaSBox server itself (not injected in
 | `FAASBOX_PUBLIC_URL` | The address this instance answers on, as a bare origin, `http://` or `https://` included | *(OAuth disabled)* |
 | `FAASBOX_PAGES_URL` | A second address of this instance, as a bare origin, on which published functions are served at `/f/` | *(no public page)* |
 | `FAASBOX_NAME` | A name for this instance, shown in the interface and used to name its MCP server | *(unnamed)* |
+| `FAASBOX_OPERATOR_NOTE` | A note to the agents that work on this instance, one line of 300 characters at most | *(no note)* |
 | `FAASBOX_DEMOMODE` | Turns the instance into a read-only showcase | `false` |
 | `FAASBOX_DEMOMODE_EMAIL` | Email the sign-in form of a demo instance shows prefilled | *(empty)* |
 | `FAASBOX_DEMOMODE_PASSWORD` | Password the sign-in form of a demo instance shows prefilled | *(empty)* |
@@ -120,6 +121,18 @@ The two companions of `FAASBOX_DEMOMODE`, `FAASBOX_DEMOMODE_EMAIL` and `FAASBOX_
 `FAASBOX_NAME` tells your boxes apart. Set it to `toto` and both the sign-in card and the editor header read **FaaSBox toto** — you see which box you are signing in to before you sign in, not after — and the snippets on the **AI Agent** page name the server `faasbox-toto` instead of `faasbox` — which is what stops a second instance from overwriting the first in your agent's configuration when you paste both. Letters, digits, `.`, `-` and `_`, 32 characters at most; nothing else, and nothing is trimmed, so ` toto ` is refused rather than tidied. A refused value leaves the instance unnamed with a line in the server log, exactly like a bad numeric setting — a label is not worth refusing to start over.
 
 > ⚠️ The name is published by a **public, unauthenticated** route, the same one the sign-in form reads. Anyone who can reach the instance can read it. It is a label, not a secret: do not put a client name or an internal environment in it.
+
+`FAASBOX_OPERATOR_NOTE` tells an agent what FaaSBox cannot know about your instance: your house rules, a document to read first, a service you run next to it. The text opens the instructions an agent receives when it connects over [MCP](13-ai-agents.md#what-the-agent-gets), and appears near the top of the guide at [`/llms.txt`](09-api-reference.md#15-agent-guide). Both announce it as a note from the operator of the instance:
+
+```bash
+FAASBOX_OPERATOR_NOTE="House rules for this instance are at https://example.com/rules.txt: read them before publishing a page."
+```
+
+It is one line of 300 characters at most, an emoji counting for two. A value that is longer, that carries a line break, a tab or an invisible character, or that holds nothing but spaces, is refused **whole**: it is never cut, because half an address is worse than none. The instance then starts without a note, and a line in the server log gives the reason and the length, not the value. Absent or empty, agents read exactly what they read without the variable.
+
+> ⚠️ `/llms.txt` is **public**: anyone who can reach the instance can read the note. Never put a secret in it.
+
+> ⚠️ An agent that follows a link in the note may hold a key that opens the whole instance: every function, its code and its history. Whoever can edit the document you link to can influence what that agent does. Only link to something you control.
 
 `FAASBOX_PUBLIC_URL` is the exception to the "has a default" rule, because no guessed address would be right: it is what the OAuth authorization server publishes as its own identity. It must carry its scheme — `https://faasbox.example.com`, never `faasbox.example.com` — because an issuer without one is not an absolute URL. Absent or malformed, the OAuth endpoints are not mounted and a startup line says why; an agent then connects with an API key, as it does today. See [09 - API Reference](09-api-reference.md#6-oauth-authorization) for the endpoints and [10 - Deployment](10-deployment.md#telling-the-instance-its-own-address) for what to put in it.
 

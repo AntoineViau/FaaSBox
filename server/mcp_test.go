@@ -27,7 +27,7 @@ func mcpSession(t testing.TB, app core.App, functionsDir string, allowed []strin
 	t.Helper()
 	ctx := context.Background()
 
-	server := newMCPServer(app, functionsDir, allowed, nil, "", mcpInstructionsFor(noPages))
+	server := newMCPServer(app, functionsDir, allowed, nil, "", mcpInstructionsFor("", noPages))
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
 	if err != nil {
@@ -787,12 +787,46 @@ func TestMCPEndpointCarriesThePagesOrigin(t *testing.T) {
 				TestAppFactory:        func(t testing.TB) *tests.TestApp { return app },
 				DisableTestAppCleanup: true,
 				BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-					registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "", tc.pages)
+					registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "", "", tc.pages)
 				},
 			}
 			s.Test(t)
 		})
 	}
+}
+
+// TestMCPEndpointCarriesTheOperatorNote proves the note reaches a session, ahead
+// of the contract and set off from it by an empty line. The instance is named
+// too, so a name and a note swapped on the way — two strings side by side in
+// every signature — would show.
+func TestMCPEndpointCarriesTheOperatorNote(t *testing.T) {
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{` +
+		`"protocolVersion":"2025-06-18","capabilities":{},` +
+		`"clientInfo":{"name":"test","version":"0"}}}`
+
+	app, functionsDir, _ := manageApp(t)
+	s := tests.ApiScenario{
+		Name:   "initialize on an instance with a note",
+		Method: http.MethodPost,
+		URL:    "/mcp",
+		Body:   strings.NewReader(initialize),
+		Headers: map[string]string{
+			"Accept":       "application/json, text/event-stream",
+			"Content-Type": "application/json",
+			"X-API-Key":    createTestManageKey(t, app, "note-manager", nil, true),
+		},
+		ExpectedStatus: 200,
+		ExpectedContent: []string{
+			`"name":"faasbox-toto"`,
+			`"instructions":"Note from the operator of this instance: ` + testOperatorNote + `\n\nFaaSBox runs short`,
+		},
+		TestAppFactory:        func(t testing.TB) *tests.TestApp { return app },
+		DisableTestAppCleanup: true,
+		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+			registerFaaSRoutesFor(app, e, functionsDir, apiKeysOnly, "toto", testOperatorNote, noPages)
+		},
+	}
+	s.Test(t)
 }
 
 // TestMCPEndpointOAuth pins the endpoint on the other footing: the signpost that
@@ -1169,7 +1203,7 @@ func TestMCPFunctionSample(t *testing.T) {
 // where a page it published lives: nothing else it can reach says so. Without
 // pages, the instructions say that instead of an address that answers 404.
 func TestMCPInstructionsNameThePagesOrigin(t *testing.T) {
-	with := mcpInstructionsFor(pagesConfig{Origin: "https://pages.example.com", Host: "pages.example.com"})
+	with := mcpInstructionsFor("", pagesConfig{Origin: "https://pages.example.com", Host: "pages.example.com"})
 	if !strings.Contains(with, "https://pages.example.com/f/{idOrName}") {
 		t.Errorf("the instructions do not give the public address of a page:\n%s", with)
 	}
@@ -1180,7 +1214,7 @@ func TestMCPInstructionsNameThePagesOrigin(t *testing.T) {
 		t.Error("the instructions lost the sixth point as it holds over MCP")
 	}
 
-	without := mcpInstructionsFor(noPages)
+	without := mcpInstructionsFor("", noPages)
 	if !strings.Contains(without, "serves no public page") || strings.Contains(without, "/f/{idOrName},") {
 		t.Errorf("the instructions of an instance without pages do not say so:\n%s", without)
 	}
@@ -1188,20 +1222,20 @@ func TestMCPInstructionsNameThePagesOrigin(t *testing.T) {
 
 // TestMCPInstructionsFitTheClientLimit covers the one thing no reader of the
 // text can see: past clientLimit the end is gone, and the end is where the sixth
-// point and the address of the pages are. Measured on the longest origin a DNS
-// name allows, and held below the limit rather than at it: the room left is a
-// margin, not space for the contract to grow into.
+// point and the address of the pages are. Measured with the longest note an
+// operator can set and the longest origin a DNS name allows, which is what the
+// room left by the contract is for: a sentence added to it takes the place of
+// another.
 func TestMCPInstructionsFitTheClientLimit(t *testing.T) {
-	const budget = 3750
-
+	note := strings.Repeat("a", maxOperatorNoteLen)
 	host := strings.Repeat("a", 253) + ":65535"
 	for name, pages := range map[string]pagesConfig{
 		"with pages":    {Origin: "https://" + host, Host: host},
 		"without pages": noPages,
 	} {
-		if n := clientLength(mcpInstructionsFor(pages)); n > budget {
-			t.Errorf("%s, the instructions are %d characters long, want %d at most: a client cuts them at %d",
-				name, n, budget, clientLimit)
+		if n := clientLength(mcpInstructionsFor(note, pages)); n > clientLimit {
+			t.Errorf("%s, the instructions are %d characters long, a client cuts them at %d",
+				name, n, clientLimit)
 		}
 	}
 }

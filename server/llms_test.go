@@ -13,15 +13,15 @@ import (
 
 // The guide is exercised over the router, not only through llmsTxt: what an
 // agent reads is what main.go mounts, and a configuration dropped on the way —
-// the name, the pages — would only show there.
+// the name, the note, the pages — would only show there.
 
 // llmsScenario wires the FaaS routes the way main.go does, with the instance
-// name and the pages chosen.
-func llmsScenario(app *tests.TestApp, instanceName string, pages pagesConfig, s tests.ApiScenario) *tests.ApiScenario {
+// name, the operator's note and the pages chosen.
+func llmsScenario(app *tests.TestApp, instanceName, operatorNote string, pages pagesConfig, s tests.ApiScenario) *tests.ApiScenario {
 	s.TestAppFactory = func(t testing.TB) *tests.TestApp { return app }
 	s.DisableTestAppCleanup = true
 	s.BeforeTestFunc = func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-		registerFaaSRoutesFor(app, e, t.TempDir(), apiKeysOnly, instanceName, pages)
+		registerFaaSRoutesFor(app, e, t.TempDir(), apiKeysOnly, instanceName, operatorNote, pages)
 	}
 	return &s
 }
@@ -48,7 +48,7 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 	t.Cleanup(func() { faasboxVersion = previous })
 
 	app := demoApp(t)
-	llmsScenario(app, "", noPages, tests.ApiScenario{
+	llmsScenario(app, "", "", noPages, tests.ApiScenario{
 		Name:               "the guide, without a key",
 		Method:             http.MethodGet,
 		URL:                "/llms.txt",
@@ -137,7 +137,7 @@ func TestLLMsTxt_ServedToAnyone(t *testing.T) {
 // paragraph of the composition, which TestLLMsTxt_ServedToAnyone already
 // carries over the wire.
 func TestLLMsTxt_NamesEveryLogField(t *testing.T) {
-	guide := llmsTxt("", noPages)
+	guide := llmsTxt("", "", noPages)
 	start := strings.Index(guide, "GET /api/faasbox/functions/{idOrName}/logs answers")
 	end := strings.Index(guide, "## Files in a function's folder")
 	if start < 0 || end < start {
@@ -158,7 +158,7 @@ func TestLLMsTxt_NamesEveryLogField(t *testing.T) {
 // announces, so an agent plugged into two boxes tells them apart either way.
 func TestLLMsTxt_NamesTheInstance(t *testing.T) {
 	app := demoApp(t)
-	llmsScenario(app, "toto", noPages, tests.ApiScenario{
+	llmsScenario(app, "toto", "", noPages, tests.ApiScenario{
 		Name:            "the guide of a named instance",
 		Method:          http.MethodGet,
 		URL:             "/llms.txt",
@@ -167,12 +167,43 @@ func TestLLMsTxt_NamesTheInstance(t *testing.T) {
 	}).Test(t)
 }
 
+// TestLLMsTxt_CarriesTheOperatorNote covers where the note lands: right after the
+// quoted summary, which the proposal wants under the title, and ahead of the
+// first section. The instance is named too, so a name and a note swapped on the
+// way — two strings side by side in every signature — would show.
+func TestLLMsTxt_CarriesTheOperatorNote(t *testing.T) {
+	app := demoApp(t)
+	llmsScenario(app, "toto", testOperatorNote, noPages, tests.ApiScenario{
+		Name:           "the guide of an instance with a note",
+		Method:         http.MethodGet,
+		URL:            "/llms.txt",
+		ExpectedStatus: 200,
+		ExpectedContent: []string{"# FaaSBox toto\n\n" + llmsSummary + "\n\n" +
+			"Note from the operator of this instance: " + testOperatorNote + "\n\n" +
+			"## Calling this instance\n"},
+	}).Test(t)
+}
+
+// TestLLMsTxt_WithoutANote covers the instance that sets none: the first section
+// follows the summary, with nothing in between.
+func TestLLMsTxt_WithoutANote(t *testing.T) {
+	app := demoApp(t)
+	llmsScenario(app, "", "", noPages, tests.ApiScenario{
+		Name:               "the guide of an instance without a note",
+		Method:             http.MethodGet,
+		URL:                "/llms.txt",
+		ExpectedStatus:     200,
+		ExpectedContent:    []string{"# FaaSBox\n\n" + llmsSummary + "\n\n## Calling this instance\n"},
+		NotExpectedContent: []string{"Note from the operator"},
+	}).Test(t)
+}
+
 // TestLLMsTxt_TrustsNoHost covers what the guide refuses to write: an origin
 // read off the request. Host and the forwarding headers are whatever the
 // caller says.
 func TestLLMsTxt_TrustsNoHost(t *testing.T) {
 	app := demoApp(t)
-	llmsScenario(app, "", noPages, tests.ApiScenario{
+	llmsScenario(app, "", "", noPages, tests.ApiScenario{
 		Name:   "the guide asked for under a foreign host",
 		Method: http.MethodGet,
 		URL:    "http://evil.example/llms.txt",
@@ -199,7 +230,7 @@ func TestLLMsTxt_ClosesOnThePages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := demoApp(t)
-			llmsScenario(app, "", tc.pages, tests.ApiScenario{
+			llmsScenario(app, "", "", tc.pages, tests.ApiScenario{
 				Name:            "the guide " + tc.name,
 				Method:          http.MethodGet,
 				URL:             "/llms.txt",
